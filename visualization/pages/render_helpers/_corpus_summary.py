@@ -64,8 +64,10 @@ def _render_region_chart(matches: pd.DataFrame, sentences: pd.DataFrame) -> None
     regions = [r for r in REGIONS if r in set(breakdown["dialect_region"])]
 
     base = alt.Chart(breakdown).encode(
-        x=alt.X("matches:Q", title="Matching sentences",
-                axis=alt.Axis(grid=False, tickCount=4, format=",d", tickMinStep=1)),
+        # No x-axis: every bar carries its count, and leaving it out keeps the panel no taller than the filters
+        # beside it. The domain leaves room after the longest bar so its label is not cut off.
+        x=alt.X("matches:Q", axis=None,
+                scale=alt.Scale(domain=[0, max(int(breakdown["matches"].max()), 1) * 1.15])),
         # Every region named: Vega-Lite would otherwise drop labels it considers too close together.
         y=alt.Y("dialect_region:N", sort=regions, title=None, axis=alt.Axis(labelOverlap=False, labelLimit=0)),
         tooltip=[
@@ -79,4 +81,4 @@ def _render_region_chart(matches: pd.DataFrame, sentences: pd.DataFrame) -> None
                         scale=alt.Scale(domain=regions, range=[REGION_COLORS[r] for r in regions])),
     )
     labels = base.mark_text(align="left", dx=4).encode(text=alt.Text("matches:Q", format=",d"))
-    st.altair_chart((bars + labels).properties(height=28 * len(regions) + 10), width="stretch")
+    st.altair_chart((bars + labels).properties(height=26 * len(regions)), width="stretch")
