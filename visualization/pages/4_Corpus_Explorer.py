@@ -60,7 +60,8 @@ def _sentence_dialog(row: pd.Series, regions: tuple[str, ...], dataset: str) -> 
     render_audio_gate()
     with st.spinner("Loading the word alignment…"):
         alignments = sentence_alignments(row["path"], regions, dataset)
-    occurrences.render_sentence_details(row, alignments, None, row["dataset"])
+    # One sentence at a time, so the technical alignment is shown right away.
+    occurrences.render_sentence_details(row, alignments, None, row["dataset"], show_technical=True)
 
 
 def _values_present(table: pd.DataFrame, column: str, order: list[str] | None = None) -> list[str]:

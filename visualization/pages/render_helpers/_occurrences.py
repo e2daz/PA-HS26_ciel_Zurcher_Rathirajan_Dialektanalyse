@@ -96,11 +96,11 @@ def sentence_header(row: pd.Series) -> str:
 
 
 def render_sentence_details(row: pd.Series, sentence_rows: pd.DataFrame, word: str | None, dataset: str,
-                            side: SearchSide = "reference") -> None:
+                            side: SearchSide = "reference", show_technical: bool = False) -> None:
     """Clip ID, audio player, reference + hypotheses, alignment HTML, and an optional technical alignment graph.
 
     `sentence_rows` are the sentence's alignments (REF -> DIT, REF -> DAT and DAT -> DIT). `word` is highlighted in
-    the alignment as a `side` word; None highlights nothing.
+    the alignment as a `side` word; None highlights nothing. `show_technical` is whether the graph starts shown.
     """
     path = row["path"]
     st.markdown(f"**Clip ID:** `{path}`")
@@ -151,7 +151,7 @@ def render_sentence_details(row: pd.Series, sentence_rows: pd.DataFrame, word: s
         "'Show technical alignment' draws the matching as a graph.",
     )
 
-    if st.checkbox("Show technical alignment", key=f"graph_{path}",
+    if st.checkbox("Show technical alignment", value=show_technical, key=f"graph_{path}",
                    help="Draw the bipartite matching behind the alignment: which reference word was matched "
                         "to which transcript word, as used to compute the similarity scores."):
         png_dit = _reduced_graph_png(row["reference"], row["dit_hypothesis"])
