@@ -71,6 +71,17 @@ class TestFilterOccurrences(unittest.TestCase):
         self.assertEqual(filter_occurrences(self.table, search="SCHON")["path"].tolist(), ["b"])
         self.assertEqual(filter_occurrences(self.table, search="nid")["path"].tolist(), ["a", "b"])
 
+    def test_blank_search_keeps_everything_and_search_is_trimmed(self):
+        self.assertEqual(len(filter_occurrences(self.table, search="   ")), 3)
+        self.assertEqual(filter_occurrences(self.table, search="  schon ")["path"].tolist(), ["b"])
+
+    def test_search_matches_a_deleted_word_label_and_is_not_a_regex(self):
+        self.assertEqual(filter_occurrences(self.table, search=DELETION_LABEL)["path"].tolist(), ["b"])
+        self.assertTrue(filter_occurrences(self.table, search="n.d").empty)
+
+    def test_search_combines_with_the_other_filters(self):
+        self.assertEqual(filter_occurrences(self.table, search="nid", regions=["ZH"])["path"].tolist(), ["a"])
+
     def test_word_and_region_filters(self):
         self.assertEqual(len(filter_occurrences(self.table, dit_words=["nid", DELETION_LABEL])), 2)
         self.assertEqual(len(filter_occurrences(self.table, dat_words=["nicht"])), 2)

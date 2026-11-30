@@ -10,6 +10,8 @@ from typing import Literal
 
 import pandas as pd
 
+from corpus_search import contains_mask
+
 DIT_MODEL = "dialect-ignorant"
 DAT_MODEL = "dialect-aware"
 DAT_DIT_MODEL = "dat-dit"
@@ -109,13 +111,9 @@ def filter_occurrences(table: pd.DataFrame, search: str = "", dit_words: Collect
     `search` is a case-insensitive substring of the reference sentence, either transcript or any of the three
     words of the occurrence.
     """
-    keep = pd.Series(True, index=table.index)
-    if search.strip():
-        needle = search.strip().casefold()
-        searched = [c for c in ("reference", "dit_hypothesis", "dat_hypothesis", "ref_word", "dit_word", "dat_word")
-                    if c in table]
-        keep &= table[searched].fillna("").astype(str).apply(
-            lambda column: column.str.casefold().str.contains(needle, regex=False)).any(axis=1)
+    searched = [c for c in ("reference", "dit_hypothesis", "dat_hypothesis", "ref_word", "dit_word", "dat_word")
+                if c in table]
+    keep = contains_mask(table[searched], search)
     if ref_words:
         keep &= table["ref_word"].isin(ref_words)
     if dit_words:
