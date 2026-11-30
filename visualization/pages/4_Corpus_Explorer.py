@@ -25,6 +25,7 @@ KEY = "explorer"
 MAX_ROWS = 1000
 # Bumped when the sentence pop-up is closed: a new table key clears the selection, so the pop-up stays closed.
 _TABLE_NONCE_KEY = f"{KEY}_table_nonce"
+_DIALOG_CSS = '[data-testid="stDialog"] [role="dialog"] { min-height: 60vh; }'
 
 SEARCH_IN = {
     "All": ("reference", "dit_hypothesis", "dat_hypothesis"),
@@ -56,6 +57,8 @@ def _close_sentence() -> None:
 @st.dialog("Sentence", width="large", on_dismiss=_close_sentence)
 def _sentence_dialog(row: pd.Series, regions: tuple[str, ...], dataset: str) -> None:
     """Audio and word alignment of the selected sentence, the same details as in the Occurrences tab."""
+    # The pop-up grows with its content; while it is still loading, that would cut off the second spinner.
+    st.html(f"<style>{_DIALOG_CSS}</style>")
     st.markdown(f"#### {occurrences.sentence_header(row)}")
     render_audio_gate()
     with st.spinner("Loading the word alignment…"):
