@@ -1,38 +1,28 @@
 """Detail view for the Dialect Word Analysis page."""
 import html
-import io
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import altair as alt
-import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
 _VIS_DIR = Path(__file__).resolve().parents[2]
 _REPO_ROOT = _VIS_DIR.parent
 sys.path.insert(0, str(_REPO_ROOT / "scripts" / "domain"))
-sys.path.insert(0, str(_REPO_ROOT / "scripts" / "utils"))
 sys.path.insert(0, str(_VIS_DIR))
-from _auth import audio_unlocked, render_audio_gate  # noqa: E402
+from _auth import render_audio_gate  # noqa: E402
 from _help import chart_help  # noqa: E402
 from _layout import control_stack  # noqa: E402
-from _data import (  # noqa: E402
-    ALPHA, LAMBDA, REGIONS, USE_GLOBAL_LEXICAL_NORMALIZATION,
-    USE_SQUARED_POSITIONAL, SearchSide, resolve_audio_path, tfidf_matrix_pairs,
-)
-from pages.render_helpers import _levenshtein_graph  # noqa: E402
-from bipartite_matching import build_full_bipartite_graph, solve_matching  # noqa: E402
+from _data import SearchSide, tfidf_matrix_pairs  # noqa: E402
+from pages.render_helpers import _levenshtein_graph, _occurrences as occurrences  # noqa: E402
 from lexicon_graph import build_levenshtein_ring_graph  # noqa: E402
 from occurrence_table import (  # noqa: E402
     INSERTION_LABEL, SHOW_ALL, SHOW_DIT_DIFFERS, SHOW_MODELS_DIFFER, build_occurrence_table, filter_occurrences,
     words_by_frequency,
 )
-from plot_helpers import plot_reduced_bipartite_graph_with_matching  # noqa: E402
-from preprocessing import tokenize  # noqa: E402
-from word_similarity_calculator import WordSimilarityCalculator  # noqa: E402
 
 _HYPOTHESIS_TABLE_COLUMN_CONFIG = {
     "hypothesis_word": st.column_config.TextColumn(
@@ -112,12 +102,6 @@ _REGION_VARIANTS_CSS = """
 </style>
 """
 
-_SHOW_OPTIONS = {
-    SHOW_ALL: "All",
-    SHOW_DIT_DIFFERS: "DIT ≠ reference",
-    SHOW_MODELS_DIFFER: "DIT ≠ DAT",
-}
-
 # Also the table's column order; "dataset" is appended when both corpora are shown.
 _OCCURRENCE_COLUMN_CONFIG = {
     "dialect_region": st.column_config.TextColumn("region"),
@@ -150,11 +134,6 @@ _DIT_OCCURRENCE_COLUMN_CONFIG = {
     "dataset": st.column_config.TextColumn("dataset"),
 }
 
-_LABEL_STYLE = (
-    "padding: 4px 12px; font-weight: 600; text-align: center; color: #888; "
-    "white-space: nowrap; border-bottom: 1px solid #eee;"
-)
-
 
 @dataclass(frozen=True)
 class WordContext:
@@ -182,32 +161,6 @@ class WordContext:
 def _clamp_region_variants() -> None:
     """Snap the Regions variant count into range, like the ring graph's controls."""
     st.session_state["region_dist_top_n"] = min(30, max(5, st.session_state["region_dist_top_n"]))
-
-
-@st.cache_data(max_entries=64, show_spinner=True)
-def _reduced_graph_png(reference: str, hypothesis: str) -> bytes | None:
-    """Run the bipartite solver and return the rendered matching as PNG bytes."""
-    ref_words = tokenize(reference)
-    hyp_words = tokenize(hypothesis)
-
-    if not ref_words and not hyp_words:
-        return None
-
-    calc = WordSimilarityCalculator(
-        sent_len=max(len(ref_words), len(hyp_words)),
-        alpha=ALPHA, lambda_=LAMBDA,
-        use_global_lexical_normalization=USE_GLOBAL_LEXICAL_NORMALIZATION,
-        use_squared_positional=USE_SQUARED_POSITIONAL,
-    )
-    G = build_full_bipartite_graph(ref_words, hyp_words, calc)
-    matching = solve_matching(G)
-
-    fig = plot_reduced_bipartite_graph_with_matching(G, matching)
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", bbox_inches="tight", dpi=110)
-    plt.close(fig)
-
-    return buf.getvalue()
 
 
 def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_side: SearchSide, key: str,
@@ -501,14 +454,13 @@ def render_occurrences(ctx: WordContext) -> None:
     # Per word and side, so filter values never refer to another word's transcriptions.
     key = f"occurrences_dit_{ctx.word}" if ctx.is_dit else f"occurrences_{ctx.word}"
 
-    search = controls.text_input(
-        "Search", key=f"{key}_search", persist_state="session", placeholder="Word or sentence text…",
+    search = occurrences.search_input(
+        controls, key,
         help="Case-insensitive; matches the reference sentence, both transcripts and the words of the occurrence.",
     )
-    show = controls.radio("Show", options=list(_SHOW_OPTIONS), format_func=_SHOW_OPTIONS.get, horizontal=True,
-                          key=f"{key}_show", persist_state="session",
-                          help="All occurrences, only those where Whisper (DIT) and the reference have different "
-                               "words, or only those where DIT and DAT disagree.")
+    show = occurrences.show_radio(controls, key, [SHOW_ALL, SHOW_DIT_DIFFERS, SHOW_MODELS_DIFFER],
+                                  help="All occurrences, only those where Whisper (DIT) and the reference have "
+                                       "different words, or only those where DIT and DAT disagree.")
     # Three short filters fit side by side in the half-width stack, which keeps the table higher up.
     col_other, col_dat, col_region = controls.columns(3)
     # For a reference word the first filter is what DIT wrote; for a DIT word it is the reference word.
@@ -519,26 +471,18 @@ def render_occurrences(ctx: WordContext) -> None:
     dat_words = col_dat.multiselect("DAT transcription", words_by_frequency(table, "dat_word"),
                                     key=f"{key}_dat", persist_state="session", placeholder="All",
                                     help="Most frequent first.")
-    regions_present = set(table["dialect_region"])
-    regions = col_region.multiselect("Region", [r for r in REGIONS if r in regions_present],
-                                     key=f"{key}_regions", persist_state="session", placeholder="All",
-                                     help="Narrows this table only; the sidebar filter applies to every tab.")
+    regions = occurrences.region_filter(col_region, key, table["dialect_region"])
 
     word_filter = {"ref_words": other_words} if ctx.is_dit else {"dit_words": other_words}
     filtered = filter_occurrences(table, search, dat_words=dat_words, regions=regions, show=show, **word_filter)
-    st.caption(f"{len(filtered):,} of {len(table):,} occurrences")
 
-    column_config = _DIT_OCCURRENCE_COLUMN_CONFIG if ctx.is_dit else _OCCURRENCE_COLUMN_CONFIG
-    columns = [c for c in column_config if c != "dataset"]
-    if table["dataset"].nunique() > 1:
-        columns.append("dataset")
     index_column = "hypothesis_index" if ctx.is_dit else "reference_index"
-    display = filtered.assign(position=filtered[index_column] + 1)[columns]
-    # A new key per filter state clears the selection, which would otherwise point at another row.
-    filter_state = hash((search, show, tuple(other_words), tuple(dat_words), tuple(regions)))
-    event = st.dataframe(display, width="stretch", height=380, hide_index=True,
-                         column_config=column_config, on_select="rerun",
-                         selection_mode="single-row", key=f"{key}_table_{filter_state}")
+    row = occurrences.selectable_table(
+        filtered.assign(position=filtered[index_column] + 1), len(table), key=key,
+        column_config=_DIT_OCCURRENCE_COLUMN_CONFIG if ctx.is_dit else _OCCURRENCE_COLUMN_CONFIG,
+        filter_state=(search, show, tuple(other_words), tuple(dat_words), tuple(regions)),
+        noun="occurrences", show_dataset=table["dataset"].nunique() > 1,
+    )
     if ctx.is_dit:
         what = ("Every place Whisper (DIT) wrote the word, with the reference word and the FHNW model's (DAT) word "
                 f"aligned to it. 'sim' is how close that word is to the DIT word (1 = identical); {INSERTION_LABEL} "
@@ -552,16 +496,16 @@ def render_occurrences(ctx: WordContext) -> None:
         "and word alignment below.",
     )
 
-    if not event.selection.rows:
+    if row is None:
         return
-    row = filtered.iloc[event.selection.rows[0]]
     # Keyed, so the scroll below can find the heading.
-    st.container(key="selected_occurrence").markdown(f"#### Selected occurrence: {_sentence_header(row)}")
+    st.container(key="selected_occurrence").markdown(
+        f"#### Selected occurrence: {occurrences.sentence_header(row)}")
     # The details open below the table, out of view; bring them up when a row is selected.
     _scroll_to_selected_occurrence(row["path"])
     render_audio_gate()
     sentence_rows = ctx.sentence_rows[ctx.sentence_rows["path"] == row["path"]]
-    _render_sentence_details(row, sentence_rows, ctx.word, ctx.dataset, ctx.side)
+    occurrences.render_sentence_details(row, sentence_rows, ctx.word, ctx.dataset, ctx.side)
 
 
 def _scroll_to_selected_occurrence(path: str) -> None:
@@ -629,144 +573,3 @@ def _hypothesis_table(slice_df: pd.DataFrame, ref_word: str, model: str,
         out[["hypothesis_word", "count", "mean sim", "TF-IDF"]]
         .sort_values("TF-IDF", ascending=False)
     )
-
-
-def _alignment_columns(rows: pd.DataFrame) -> list[dict]:
-    """Convert per-(path, model) alignment rows into ordered display columns.
-
-    Substitutions and deletions are placed in reference-index order; insertions
-    are interleaved by their hypothesis index relative to surrounding substitutions.
-    """
-    records = rows.to_dict("records")
-    substitutions_deletions = sorted(
-        [r for r in records if pd.notna(r["reference_index"])],
-        key=lambda r: r["reference_index"],
-    )
-    insertions = sorted(
-        [r for r in records if pd.isna(r["reference_index"])],
-        key=lambda r: r["hypothesis_index"],
-    )
-
-    columns: list[dict] = []
-    insertion_iter = iter(insertions)
-    next_insertion = next(insertion_iter, None)
-
-    for row in substitutions_deletions:
-        if pd.isna(row["hypothesis_index"]):
-            columns.append({"ref": row["reference_word"], "hyp": "ε", "kind": "deletion"})
-            continue
-        while next_insertion is not None and next_insertion["hypothesis_index"] < row["hypothesis_index"]:
-            columns.append({"ref": "ε", "hyp": next_insertion["hypothesis_word"], "kind": "insertion"})
-            next_insertion = next(insertion_iter, None)
-        kind = "match" if row["reference_word"] == row["hypothesis_word"] else "substitution"
-        columns.append({"ref": row["reference_word"], "hyp": row["hypothesis_word"], "kind": kind})
-
-    while next_insertion is not None:
-        columns.append({"ref": "ε", "hyp": next_insertion["hypothesis_word"], "kind": "insertion"})
-        next_insertion = next(insertion_iter, None)
-
-    return columns
-
-
-def _render_alignment_html(columns: list[dict], hyp_label: str,
-                           searched_word: str | None = None,
-                           ref_label: str = "Reference", searched_row: str = "ref") -> str:
-    """Build a 2-row HTML alignment table; highlights the columns whose `searched_row` ("ref" or "hyp") word
-    == searched_word."""
-    ref_cells = [f'<td style="{_LABEL_STYLE}">{html.escape(ref_label)}</td>']
-    hyp_cells = [f'<td style="{_LABEL_STYLE}">{html.escape(hyp_label)}</td>']
-    for col in columns:
-        is_searched = searched_word is not None and col[searched_row] == searched_word
-        bg = " background-color: rgba(247, 181, 0, 0.4);" if is_searched else ""
-        base = f"padding: 4px 10px;{bg} border-bottom: 1px solid #eee;"
-        ref_style = base + (" color: #999; font-style: italic;" if col["kind"] == "insertion" else "")
-        hyp_style = base + (" color: #999; font-style: italic;" if col["kind"] == "deletion" else "")
-        ref_cells.append(f'<td style="{ref_style}">{html.escape(str(col["ref"]))}</td>')
-        hyp_cells.append(f'<td style="{hyp_style}">{html.escape(str(col["hyp"]))}</td>')
-
-    table_style = "border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 0.95em;"
-    return (
-        f'<div style="overflow-x: auto; margin-bottom: 6px;">'
-        f'<table style="{table_style}">'
-        f'<tr>{"".join(ref_cells)}</tr>'
-        f'<tr>{"".join(hyp_cells)}</tr>'
-        f'</table></div>'
-    )
-
-
-def _sentence_header(row: pd.Series) -> str:
-    """Region, demographics and the end of the clip ID, e.g. '**ZH** · f · 30-39 · …a1b2c3.flac'."""
-    # SDS-200 demographics are sparse; only show gender/age when present (else they render as "nan").
-    demographics = " · ".join(str(v) for v in (row["gender"], row["age"]) if pd.notna(v))
-    return f"**{row['dialect_region']}**" + (f" · {demographics}" if demographics else "") + f" · …{row['path'][-12:]}"
-
-
-def _render_sentence_details(row: pd.Series, sentence_rows: pd.DataFrame, word: str, dataset: str,
-                             side: SearchSide = "reference") -> None:
-    """Clip ID, audio player, reference + hypotheses, alignment HTML, and an optional technical alignment graph."""
-    path = row["path"]
-    st.markdown(f"**Clip ID:** `{path}`")
-
-    audio_file = resolve_audio_path(path, dataset)
-    if audio_file is None:
-        st.caption(f"Audio file not found locally: `{path}`")
-    elif not audio_unlocked():
-        # Audio is the only gated feature: without the session unlock we never call st.audio,
-        # so no media URL is minted and the clips can't be crawled.
-        st.caption("Audio locked, enter the password above to enable playback.")
-    else:
-        audio_key = f"audio_loaded_{path}"
-        loaded = st.session_state.get(audio_key, False)
-        if not loaded and st.button("▶ Load audio", key=f"load_{path}",
-                                    help="Load the recording of this sentence. Clips load on request to keep the page fast."):
-            st.session_state[audio_key] = True
-            loaded = True
-        if loaded:
-            st.audio(str(audio_file))
-
-    st.markdown(
-        f"**Reference:** {row['reference']}  \n"
-        f"**Hypothesis DIT:** {row['dit_hypothesis']}  \n"
-        f"**Hypothesis DAT:** {row['dat_hypothesis']}"
-    )
-
-    dat_cols = _alignment_columns(sentence_rows[sentence_rows["model"] == "dialect-aware"])
-    dit_cols = _alignment_columns(sentence_rows[sentence_rows["model"] == "dialect-ignorant"])
-    dat_dit_cols = _alignment_columns(sentence_rows[sentence_rows["model"] == "dat-dit"])
-
-    # A reference word is on the reference row of REF -> DIT and REF -> DAT; a DIT word is on the DIT row of
-    # REF -> DIT and DAT -> DIT.
-    dit_word = word if side == "dit" else None
-    ref_word = None if side == "dit" else word
-    st.markdown(_render_alignment_html(dit_cols, "Hypothesis DIT", searched_word=word,
-                                       searched_row="hyp" if side == "dit" else "ref"),
-                unsafe_allow_html=True)
-    st.markdown(_render_alignment_html(dat_cols, "Hypothesis DAT", searched_word=ref_word),
-                unsafe_allow_html=True)
-    st.markdown(_render_alignment_html(dat_dit_cols, "Hypothesis DIT",
-                                       searched_word=dit_word, ref_label="Hypothesis DAT", searched_row="hyp"),
-                unsafe_allow_html=True)
-    chart_help(
-        "Word-by-word alignment of the sentence: the reference against each transcript, then DAT against DIT. "
-        "The searched word is highlighted; ε means there is no word on that side.",
-        "'Show technical alignment' draws the matching as a graph.",
-    )
-
-    if st.checkbox("Show technical alignment", key=f"graph_{path}",
-                   help="Draw the bipartite matching behind the alignment: which reference word was matched "
-                        "to which transcript word, as used to compute the similarity scores."):
-        png_dit = _reduced_graph_png(row["reference"], row["dit_hypothesis"])
-
-        if png_dit is not None:
-            st.markdown("**REF → DIT: reduced bipartite matching**")
-            st.image(png_dit)
-        png_dat = _reduced_graph_png(row["reference"], row["dat_hypothesis"])
-
-        if png_dat is not None:
-            st.markdown("**REF → DAT: reduced bipartite matching**")
-            st.image(png_dat)
-        png_dat_dit = _reduced_graph_png(row["dat_hypothesis"], row["dit_hypothesis"])
-
-        if png_dat_dit is not None:
-            st.markdown("**DAT → DIT: reduced bipartite matching**")
-            st.image(png_dat_dit)
