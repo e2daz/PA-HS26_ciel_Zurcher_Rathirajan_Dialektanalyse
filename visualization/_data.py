@@ -12,6 +12,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "domain"))
 
+from corpus_search import build_sentence_table  # noqa: E402
 from word_similarity_calculator import (  # noqa: E402, F401
     WordSimilarityCalculator,
     cost_for_word_pair_by_similarity,
@@ -360,6 +361,42 @@ def resolve_audio_path(rel_path: str, dataset: str) -> Path | None:
                 if audio.exists():
                     return audio
     return None
+
+
+# --- Corpus Explorer page ---
+
+# A resource like the alignments: hundreds of thousands of sentences, only read by the callers.
+@st.cache_resource
+def _corpus_sentence_table(dataset: str) -> pd.DataFrame:
+    """Every sentence of the dataset that has alignments, tagged with its corpus and prepared for searching.
+
+    Sentences without alignments are left out, as everywhere else in the app, so a selected sentence always has
+    a word alignment to show. Built from the cached metadata and alignments of the analysis page.
+    """
+    aligned = load_alignments(dataset)[["dataset", "path"]].drop_duplicates()
+    sentences = load_metadata(dataset).merge(aligned, on="path", how="inner")
+    sentences["dataset"] = sentences["dataset"].astype(str)
+    return build_sentence_table(sentences)
+
+
+def corpus_sentences(dataset: str, regions: tuple[str, ...], include_preterite: bool) -> pd.DataFrame:
+    """The searchable sentences of the dataset in the selected regions, for `corpus_search.filter_sentences`.
+
+    Not cached itself: narrowing the cached table is quick, and caching every filter combination would keep a
+    copy of the corpus each. Shares rows with the cache, so callers must not modify it.
+    """
+    sentences = filter_preterite(_corpus_sentence_table(dataset), include_preterite)
+    return sentences[sentences["dialect_region"].isin(regions)]
+
+
+@st.cache_data(max_entries=32)
+def sentence_alignments(path: str, regions: tuple[str, ...], dataset: str) -> pd.DataFrame:
+    """Every alignment of one sentence (REF -> DIT, REF -> DAT and DAT -> DIT), for its details view.
+
+    `regions` and `dataset` are the page's selection, so this reads the same cached table as the word analysis.
+    """
+    alignments = load_region_alignments_and_metadata(regions, dataset, include_dat_dit=True)
+    return alignments[alignments["path"] == path].reset_index(drop=True)
 
 
 # --- Regional Distance page ---
