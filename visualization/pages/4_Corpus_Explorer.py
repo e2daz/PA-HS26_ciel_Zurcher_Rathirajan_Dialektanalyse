@@ -11,13 +11,13 @@ import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pages.render_helpers import _occurrences as occurrences  # noqa: E402
+from pages.render_helpers import _corpus_summary as summary, _occurrences as occurrences  # noqa: E402
 from _auth import render_audio_gate  # noqa: E402
 from _data import corpus_sentences, sentence_alignments  # noqa: E402
 from _filters import render_region_filter, shared_filters  # noqa: E402
 from _help import chart_help  # noqa: E402
 from _layout import sidebar_counts  # noqa: E402
-from corpus_search import filter_sentences  # noqa: E402
+from corpus_search import SENTENCE_TEXT_COLUMNS, filter_sentences  # noqa: E402
 from occurrence_table import SHOW_ALL, SHOW_MODELS_DIFFER  # noqa: E402
 
 KEY = "explorer"
@@ -82,7 +82,7 @@ st.title("Corpus Explorer")
 st.caption("Search every sentence of the corpora: the reference and what Whisper (DIT) and the FHNW model (DAT) "
            "transcribed. Select a sentence to listen to it and see its word alignment.")
 
-controls, _summary = st.columns(2, gap="medium")
+controls, summary_column = st.columns(2, gap="medium")
 search = occurrences.search_input(
     controls, KEY,
     help="Case-insensitive; finds the text anywhere in the chosen sentences, also inside words "
@@ -105,9 +105,15 @@ ages = col_age.multiselect("Age", _values_present(table, "age", AGE_ORDER), key=
                            persist_state="session", placeholder="All",
                            help="SDS-200 has no age for some speakers; those drop out when filtering.")
 
-filtered = filter_sentences(table, search, search_in=SEARCH_IN[search_in],
-                            filters={"canton": cantons, "gender": genders, "age": ages},
+metadata_filters = {"canton": cantons, "gender": genders, "age": ages}
+filtered = filter_sentences(table, search, search_in=SEARCH_IN[search_in], filters=metadata_filters,
                             models_differ_only=show == SHOW_MODELS_DIFFER)
+with summary_column:
+    # The search-text counts compare all three texts, whichever one the search is limited to.
+    in_any_text = (filter_sentences(table, search, filters=metadata_filters,
+                                    models_differ_only=show == SHOW_MODELS_DIFFER)
+                   if search.strip() and SEARCH_IN[search_in] != SENTENCE_TEXT_COLUMNS else filtered)
+    summary.render_hit_summary(filtered, table, search, in_any_text)
 
 row = occurrences.selectable_table(
     filtered, len(table), key=KEY, column_config=COLUMN_CONFIG,

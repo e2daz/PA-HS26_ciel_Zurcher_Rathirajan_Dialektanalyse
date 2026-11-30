@@ -4,6 +4,7 @@ One row per sentence with its reference and both transcripts. The case-insensiti
 the Occurrences filter (`occurrence_table.filter_occurrences`), so both search the same way.
 """
 
+import re
 from collections.abc import Collection, Mapping
 
 import pandas as pd
@@ -75,3 +76,26 @@ def filter_sentences(table: pd.DataFrame, search: str = "", search_in: Collectio
     if models_differ_only:
         keep &= table[MODELS_DIFFER_COLUMN]
     return table[keep]
+
+
+def term_counts(table: pd.DataFrame, search: str) -> dict[str, int]:
+    """How often `search` occurs in each text column of a `build_sentence_table` table, ignoring case and counting
+    inside words too ("haus" counts once in "Krankenhaus"); all zero for a blank search."""
+    needle = search.strip().casefold()
+    if not needle:
+        return dict.fromkeys(SENTENCE_TEXT_COLUMNS, 0)
+    return {column: int(table[f"{_SEARCH_PREFIX}{column}"].str.count(re.escape(needle)).sum())
+            for column in SENTENCE_TEXT_COLUMNS}
+
+
+def region_breakdown(matches: pd.DataFrame, sentences: pd.DataFrame,
+                     column: str = "dialect_region") -> pd.DataFrame:
+    """Per value of `column` in `sentences`: the number of `matches` (a subset of `sentences`), the number of
+    sentences and the matches' share of them in percent, so groups of different sizes can be compared."""
+    total = sentences[column].astype(str).value_counts()
+    matched = matches[column].astype(str).value_counts().reindex(total.index, fill_value=0)
+    return (
+        pd.DataFrame({column: total.index, "matches": matched.to_numpy(), "sentences": total.to_numpy()})
+        .assign(share=lambda df: (df["matches"] / df["sentences"] * 100).round(1))
+        .sort_values(column).reset_index(drop=True)
+    )

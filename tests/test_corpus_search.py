@@ -11,6 +11,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "domain"))
 
 from corpus_search import (  # noqa: E402
     MODELS_DIFFER_COLUMN, build_sentence_table, contains_mask, filter_sentences, normalize_transcript,
+    region_breakdown, term_counts,
 )
 
 
@@ -91,6 +92,37 @@ class TestFilterSentences(unittest.TestCase):
     def test_models_differ_only(self):
         self.assertEqual(self.paths(models_differ_only=True), ["b", "c"])
         self.assertEqual(self.paths(models_differ_only=True, search="haus"), [])
+
+
+class TestSummary(unittest.TestCase):
+    def setUp(self):
+        self.table = build_sentence_table(_sentences())
+
+    def test_term_counts_per_text_ignoring_case_and_inside_words(self):
+        table = build_sentence_table(pd.DataFrame([
+            {"reference": "Das Haus und das Krankenhaus.", "dit_hypothesis": "HAUS", "dat_hypothesis": None},
+        ]))
+
+        self.assertEqual(term_counts(table, " haus "),
+                         {"reference": 2, "dit_hypothesis": 1, "dat_hypothesis": 0})
+
+    def test_term_counts_are_literal_and_zero_for_a_blank_search(self):
+        self.assertEqual(term_counts(self.table, "."), {"reference": 3, "dit_hypothesis": 2, "dat_hypothesis": 0})
+        self.assertEqual(term_counts(self.table, ""), {"reference": 0, "dit_hypothesis": 0, "dat_hypothesis": 0})
+
+    def test_region_breakdown_counts_matches_against_each_region(self):
+        matches = filter_sentences(self.table, search="spital")
+        breakdown = region_breakdown(matches, self.table)
+
+        self.assertEqual(breakdown.to_dict("records"), [
+            {"dialect_region": "Bern", "matches": 1, "sentences": 2, "share": 50.0},
+            {"dialect_region": "Zürich", "matches": 0, "sentences": 1, "share": 0.0},
+        ])
+
+    def test_region_breakdown_of_any_column(self):
+        breakdown = region_breakdown(self.table, self.table, column="canton")
+
+        self.assertEqual(breakdown["share"].tolist(), [100.0, 100.0])
 
 
 if __name__ == "__main__":
