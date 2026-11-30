@@ -57,28 +57,26 @@ def render_hit_summary(matches: pd.DataFrame, sentences: pd.DataFrame, search: s
 
 
 def _render_region_chart(matches: pd.DataFrame, sentences: pd.DataFrame) -> None:
-    """Matching sentences per region. Regions differ a lot in size, so once something is searched or filtered
-    the bars show each region's share; with nothing narrowed, every share is 100 %, so they show the sizes."""
+    """Matching sentences per region, one bar per region of the selection (also those without a match)."""
     breakdown = region_breakdown(matches, sentences)
     if breakdown.empty:
         return
-    narrowed = len(matches) < len(sentences)
-    value, title, value_format = (
-        ("share", "Share of the region's sentences (%)", ".1f") if narrowed else ("sentences", "Sentences", ",d")
-    )
     regions = [r for r in REGIONS if r in set(breakdown["dialect_region"])]
 
-    chart = alt.Chart(breakdown).mark_bar(cornerRadiusEnd=4, size=14).encode(
-        x=alt.X(f"{value}:Q", title=title, axis=alt.Axis(grid=False, tickCount=4, format=value_format)),
-        y=alt.Y("dialect_region:N", sort=regions, title=None),
-        # The app's region colours, so a region looks the same on every page.
-        color=alt.Color("dialect_region:N", legend=None,
-                        scale=alt.Scale(domain=regions, range=[REGION_COLORS[r] for r in regions])),
+    base = alt.Chart(breakdown).encode(
+        x=alt.X("matches:Q", title="Matching sentences",
+                axis=alt.Axis(grid=False, tickCount=4, format=",d", tickMinStep=1)),
+        # Every region named: Vega-Lite would otherwise drop labels it considers too close together.
+        y=alt.Y("dialect_region:N", sort=regions, title=None, axis=alt.Axis(labelOverlap=False, labelLimit=0)),
         tooltip=[
             alt.Tooltip("dialect_region:N", title="Region"),
             alt.Tooltip("matches:Q", title="Matching sentences", format=",d"),
-            alt.Tooltip("sentences:Q", title="Sentences in region", format=",d"),
-            alt.Tooltip("share:Q", title="Share %", format=".1f"),
         ],
-    ).properties(height=22 * len(regions) + 10)
-    st.altair_chart(chart, width="stretch")
+    )
+    bars = base.mark_bar(cornerRadiusEnd=4, size=16).encode(
+        # The app's region colours, so a region looks the same on every page.
+        color=alt.Color("dialect_region:N", legend=None,
+                        scale=alt.Scale(domain=regions, range=[REGION_COLORS[r] for r in regions])),
+    )
+    labels = base.mark_text(align="left", dx=4).encode(text=alt.Text("matches:Q", format=",d"))
+    st.altair_chart((bars + labels).properties(height=28 * len(regions) + 10), width="stretch")
