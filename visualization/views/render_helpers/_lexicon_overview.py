@@ -19,15 +19,16 @@ _MODE_PAIR_LABEL: dict[CloudMode, str] = {
 }
 
 
-def render_caption(mode: CloudMode = "ref_dit") -> None:
-    """Help text under the word cloud."""
+def render_caption(mode: CloudMode = "ref_dit", can_switch: bool = True) -> None:
+    """Help text under the word cloud; `can_switch` is whether the 'Compare' choice is shown above it."""
     pair = "reference word → what Whisper (DIT) wrote" if mode == "ref_dit" else \
         "what the FHNW model (DAT) wrote → what Whisper (DIT) wrote"
+    opens = "the reference word" if mode == "ref_dit" else "the DAT word"
     chart_help(
         f"Word pairs ({pair}) that are typical for one region. Bigger = more typical (TF-IDF), "
         "colour = the region where the pair is most typical.",
-        "Hover a pair for its numbers and click it to analyse the word. Use 'Compare' to switch which "
-        "transcripts are paired.",
+        f"Hover a pair for its numbers and click it to analyse {opens}."
+        + (" Use 'Compare' to switch which transcripts are paired." if can_switch else ""),
     )
 
 

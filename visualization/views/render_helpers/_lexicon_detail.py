@@ -88,11 +88,15 @@ _GRAPH_RANK_LABELS = {
 
 _VARIANT_TABLE_HEIGHT = 350
 
-# First column of the Overview word tables: an arrow that opens the row's word (DIAL-35).
+# First column of the Overview word tables: an arrow that opens the row's word (DIAL-35). It names the view it
+# opens, so a reader sees whether the word opens as a reference word or as a DAT word (DIAL-38).
 _OPEN_COLUMN = "open"
-_OPEN_ARROW = "→"
+_OPEN_LABELS: dict[str, str] = {"reference": "→ Reference", "dat": "→ DAT"}
+_OPEN_HELP: dict[str, str] = {
+    "reference": "Click to open this word as a reference word: what DIT and DAT wrote for it.",
+    "dat": "Click to open this word as a DAT word: what DIT wrote where DAT has it.",
+}
 _OPEN_CLICKS_KEY = "_overview_open_clicks"
-_OPEN_COLUMN_CONFIG = st.column_config.TextColumn("", width=40, help="Click the arrow to open this word.")
 
 # Streamlit groups both step buttons right of the field; this matches the ring graph's "− n +" steppers.
 _REGION_VARIANTS_CSS = """
@@ -186,8 +190,8 @@ def _clamp_region_variants() -> None:
 
 def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_side: SearchSide | None, key: str,
                 column_config: dict) -> None:
-    """A word table of the Overview tab. Every row with a word starts with an arrow; clicking the arrow opens
-    that word as a `open_side` word (DIAL-35). With `open_side=None` the table has no arrows, e.g. for DIT words,
+    """A word table of the Overview tab. Every row with a word starts with an arrow naming the view it opens,
+    e.g. "→ DAT"; clicking it opens that word as a `open_side` word (DIAL-35, DIAL-38). With `open_side=None` the table has no arrows, e.g. for DIT words,
     which can't be searched (DIAL-38).
 
     Row selection would show a checkbox, which reads as "select this row" rather than "go to this word", so the
@@ -200,7 +204,7 @@ def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_si
 
     # Deletion/insertion rows have no word to open (NaN, or a label in brackets such as "(inserted)").
     openable = table[word_column].map(lambda word: isinstance(word, str) and not word.startswith("("))
-    shown = table.assign(**{_OPEN_COLUMN: openable.map({True: _OPEN_ARROW, False: ""})})
+    shown = table.assign(**{_OPEN_COLUMN: openable.map({True: _OPEN_LABELS[open_side], False: ""})})
     shown = shown[[_OPEN_COLUMN, *table.columns]]
     # A new key after every arrow click clears the selection, so the same arrow can be clicked again later.
     key = f"{key}_{st.session_state.get(_OPEN_CLICKS_KEY, 0)}"
@@ -215,7 +219,9 @@ def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_si
             ctx.open_word(table.iloc[row][word_column], open_side)
 
     st.dataframe(shown, width="stretch", height=_VARIANT_TABLE_HEIGHT, hide_index=True,
-                 column_config={_OPEN_COLUMN: _OPEN_COLUMN_CONFIG, **column_config},
+                 column_config={_OPEN_COLUMN: st.column_config.TextColumn("Open", width="small",
+                                                                          help=_OPEN_HELP[open_side]),
+                                **column_config},
                  on_select=open_clicked_arrow, selection_mode="single-cell", key=key)
 
 
@@ -258,7 +264,7 @@ def render_overview(ctx: WordContext) -> None:
     chart_help(
         "What each model wrote wherever the reference has this word, most frequent first. Whisper (DIT) ignores "
         "dialect, the FHNW model (DAT) knows Swiss German, so variants that only DIT has point to dialect.",
-        "Click a column header to sort. Click → in a DAT row to see which DIT words are aligned to that DAT word. "
+        "Click a column header to sort. Click → DAT in a DAT row to see what DIT wrote where DAT has that word. "
         "Hover a number or column header to see what it means.",
     )
 
@@ -297,7 +303,7 @@ def _render_dat_overview(ctx: WordContext) -> None:
         "Wherever the FHNW model (DAT) wrote this word: what Whisper (DIT) wrote there and which reference word "
         "it stands for, most frequent first. DAT knows Swiss German and DIT doesn't, so DIT words that differ "
         "from the DAT word point to dialect.",
-        "Click a column header to sort, and click → in a reference row to open that word as a reference word. "
+        "Click a column header to sort, and click → Reference in a row to open that word as a reference word. "
         "Hover a number or column header to see what it means.",
     )
 

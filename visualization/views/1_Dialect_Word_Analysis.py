@@ -176,20 +176,25 @@ def render_example_words(ref_counts: pd.Series) -> None:
             )
 
 
-def render_word_cloud(word_counts: pd.Series, regions: list[str], include_preterite: bool, dataset: str) -> None:
-    """Word cloud of regionally distinctive pairs, as a way to discover interesting words."""
+def render_word_cloud(word_counts: pd.Series, regions: list[str], include_preterite: bool, dataset: str,
+                      side: SearchSide) -> None:
+    """Word cloud of regionally distinctive pairs, as a way to discover interesting words. In DAT search the pairs
+    are always DAT → DIT, so a click opens a DAT word (DIAL-38)."""
     st.subheader("Regionally typical word pairs")
-    col_mode, *_ = control_row()
-    mode_label = col_mode.radio(
-        "Compare",
-        options=["Reference → DIT", "DAT → DIT"],
-        horizontal=True,
-        key="cloud_mode",
-        persist_state="session",
-        help="Which two transcripts form the pairs: the reference against Whisper (DIT), or the FHNW model "
-             "(DAT) against DIT.",
-    )
-    mode: CloudMode = "ref_dit" if mode_label.startswith("Reference") else "dat_dit"
+    if side == "dat":
+        mode: CloudMode = "dat_dit"
+    else:
+        col_mode, *_ = control_row()
+        mode_label = col_mode.radio(
+            "Compare",
+            options=["Reference → DIT", "DAT → DIT"],
+            horizontal=True,
+            key="cloud_mode",
+            persist_state="session",
+            help="Which two transcripts form the pairs: the reference against Whisper (DIT), or the FHNW model "
+                 "(DAT) against DIT. Clicking a DAT → DIT pair opens the DAT word in DAT search.",
+        )
+        mode = "ref_dit" if mode_label.startswith("Reference") else "dat_dit"
 
     table = overview.compute_top_table(regions, include_preterite, mode, dataset)
 
@@ -199,7 +204,7 @@ def render_word_cloud(word_counts: pd.Series, regions: list[str], include_preter
 
     overview.render_word_cloud(table, on_click=lambda: _open_clicked_pair(word_counts.index, mode, dataset,
                                                                           tuple(regions), include_preterite))
-    overview.render_caption(mode)
+    overview.render_caption(mode, can_switch=side != "dat")
     overview.render_top_candidates_expander(table, mode)
 
 
@@ -295,8 +300,8 @@ if analysis_open:
 else:
     st.title("Dialect Word Analysis")
     if search_side == "dat":
-        st.caption("Pick a DAT word in the sidebar to see what Whisper (DIT) wrote where the FHNW model (DAT) "
-                   "wrote it.")
+        st.caption("Pick a DAT word in the sidebar or click a pair in the word cloud to see what Whisper (DIT) wrote "
+                   "where the FHNW model (DAT) wrote it.")
     else:
         st.caption("Pick a word in the sidebar, click an example word or click a pair in the word cloud to "
                    "analyse it.")
@@ -319,7 +324,4 @@ else:
     if cloud_note:
         st.info(f"**{cloud_note}** has no data as a reference word with the current filters.")
 
-    # The word cloud pairs start from a reference or DAT word; it is offered in reference search only, where a
-    # click on a DAT → DIT pair opens the DAT word (DIAL-38).
-    if search_side == "reference":
-        render_word_cloud(word_counts, selected_regions, include_preterite, dataset)
+    render_word_cloud(word_counts, selected_regions, include_preterite, dataset, search_side)
