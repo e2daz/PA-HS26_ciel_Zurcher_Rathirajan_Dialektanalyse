@@ -52,8 +52,8 @@ class DatasetConfig:
 
 
 CloudMode = Literal["ref_dit", "dat_dit"]
-# Which transcript the searched word comes from: a reference word, or a word Whisper (DIT) wrote (DIAL-35).
-SearchSide = Literal["reference", "dit"]
+# Which transcript the searched word comes from: a reference word, or a word the FHNW model (DAT) wrote (DIAL-38).
+SearchSide = Literal["reference", "dat"]
 
 ALIGN_DIR = PROJECT_ROOT / "experiments" / "analysis"
 
@@ -297,15 +297,15 @@ def lexicon_search_index(dataset: str, regions: tuple[str, ...], include_preteri
     """Page-1 search aggregates, cached per filter combo: the searchable words with their frequency, most
     frequent first, and the sidebar metric counts.
 
-    side="reference" searches the reference words, side="dit" the words Whisper (DIT) wrote.
+    side="reference" searches the reference words, side="dat" the words the FHNW model (DAT) wrote.
     """
     alignments = load_region_alignments_and_metadata(regions, dataset, include_dat_dit=False)
     alignments = filter_preterite(alignments, include_preterite)
 
     if side == "reference":
         words = alignments["reference_word"].dropna()
-    elif side == "dit":
-        words = alignments.loc[alignments["model"] == "dialect-ignorant", "hypothesis_word"].dropna()
+    elif side == "dat":
+        words = alignments.loc[alignments["model"] == "dialect-aware", "hypothesis_word"].dropna()
     else:
         raise ValueError(f"Unknown search side: {side}")
     word_counts = words.groupby(words).size().sort_values(ascending=False)
@@ -313,12 +313,13 @@ def lexicon_search_index(dataset: str, regions: tuple[str, ...], include_preteri
 
 
 def _is_searched_word(alignments: pd.DataFrame, word: str, side: SearchSide) -> pd.Series:
-    """Alignments that anchor an occurrence of `word`: REF -> DIT/DAT for a reference word, REF -> DIT for a
-    DIT word (the DAT -> DIT row of the same DIT token is picked up by `word_alignments`)."""
+    """The alignments of an occurrence of `word`: REF -> DIT and REF -> DAT for a reference word; REF -> DAT
+    (where DAT is the hypothesis) and DAT -> DIT (where DAT is the source side) for a DAT word."""
     if side == "reference":
         return (alignments["reference_word"] == word) & (alignments["model"] != "dat-dit")
-    if side == "dit":
-        return (alignments["hypothesis_word"] == word) & (alignments["model"] == "dialect-ignorant")
+    if side == "dat":
+        return (((alignments["model"] == "dialect-aware") & (alignments["hypothesis_word"] == word))
+                | ((alignments["model"] == "dat-dit") & (alignments["reference_word"] == word)))
     raise ValueError(f"Unknown search side: {side}")
 
 
@@ -336,16 +337,16 @@ def word_alignments(sentence_rows: pd.DataFrame, word: str, side: SearchSide) ->
     """The alignments of `word` itself, out of `word_sentence_alignments`.
 
     side="reference": the REF -> DIT and REF -> DAT rows whose reference word is `word`.
-    side="dit": the REF -> DIT and DAT -> DIT rows whose DIT word is `word`. Both carry the DIT token's
-    `hypothesis_index`, so one DIT occurrence can be paired with its reference word and its DAT word; a DIT
-    word with no reference or DAT word aligned to it (an insertion) has no `reference_word` there.
+    side="dat": the REF -> DAT rows whose DAT word is `word` and the DAT -> DIT rows whose source word is `word`.
+    The DAT token's position is the hypothesis index in REF -> DAT but the reference index in DAT -> DIT, so it is
+    copied into `dat_index` to pair both rows of one DAT occurrence. A DAT word with no DIT word aligned to it has
+    no `hypothesis_word` in its DAT -> DIT row, like a deletion in reference search.
     """
-    if side == "reference":
-        return sentence_rows[_is_searched_word(sentence_rows, word, side)]
-    if side == "dit":
-        return sentence_rows[(sentence_rows["hypothesis_word"] == word)
-                             & sentence_rows["model"].isin(["dialect-ignorant", "dat-dit"])]
-    raise ValueError(f"Unknown search side: {side}")
+    rows = sentence_rows[_is_searched_word(sentence_rows, word, side)]
+    if side == "dat":
+        rows = rows.assign(dat_index=rows["hypothesis_index"].where(rows["model"] == "dialect-aware",
+                                                                    rows["reference_index"]))
+    return rows
 
 
 @st.cache_data
