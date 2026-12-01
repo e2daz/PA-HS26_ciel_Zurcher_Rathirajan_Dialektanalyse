@@ -36,20 +36,21 @@ class TestLevenshteinRingGraph(unittest.TestCase):
         self.assertEqual(len(graph["edges"]), 3)
         self.assertEqual(graph["max_edge_distance"], 5)
 
-    def test_variant_column_puts_reference_words_around_a_dit_word(self):
+    def test_dit_words_around_a_dat_word(self):
+        # DAT -> DIT rows of the DAT word "jetzt": the DAT word is the source, DIT's words the variants; the last
+        # DAT token has no DIT word and is left out like a deletion.
         rows = pd.DataFrame({
-            "reference_word": ["nun", "nun", "jetzt", None],
-            "hypothesis_word": ["jetzt"] * 4,
+            "reference_word": ["jetzt"] * 4,
+            "hypothesis_word": ["nun", "nun", "jetzt", None],
             "similarity": [0.4, 0.5, 1.0, 0.0],
         })
 
-        graph = build_levenshtein_ring_graph(rows, "jetzt", variant_column="reference_word",
-                                             center_label="DIT", variant_label="reference words")
+        graph = build_levenshtein_ring_graph(rows, "jetzt", center_label="DAT", variant_label="DIT variants")
 
         self.assertEqual([node["label"] for node in graph["nodes"]], ["jetzt", "nun"])
         self.assertEqual(graph["nodes"][1]["count"], 2)
-        self.assertEqual(graph["center_label"], "DIT")
-        self.assertEqual(graph["variant_label"], "reference words")
+        self.assertEqual(graph["center_label"], "DAT")
+        self.assertEqual(graph["variant_label"], "DIT variants")
 
     def test_uses_count_as_tie_breaker_and_limits_candidates(self):
         rows = pd.DataFrame({

@@ -1,12 +1,12 @@
-"""One row per occurrence of a searched word, with what the other transcripts have there (DIAL-29, DIAL-35).
+"""One row per occurrence of a searched word, with what the other transcripts have there (DIAL-29, DIAL-38).
 
 The searched word is either a reference word (one occurrence = one reference token, paired with what DIT and DAT
-made of it) or a DIT word (one occurrence = one DIT token, paired with the reference word and the DAT word it was
-aligned to).
+made of it) or a DAT word (one occurrence = one DAT token, paired with the DIT word aligned to it and the reference
+word it was written for).
 """
 
 from collections.abc import Collection
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import pandas as pd
 
@@ -23,18 +23,44 @@ VARIANT = "variant"
 DELETION = "deletion"
 INSERTION = "insertion"
 
-Anchor = Literal["reference", "dit"]
+Anchor = Literal["reference", "dat"]
 
 # An occurrence is one token of the searched word: a sentence (path) and the word's position in its transcript.
+# A DAT token's position is `dat_index` (see `_data.word_alignments`).
 _OCCURRENCE_KEYS: dict[str, list[str]] = {
     "reference": ["dataset", "path", "reference_index"],
-    "dit": ["dataset", "path", "hypothesis_index"],
+    "dat": ["dataset", "path", "dat_index"],
 }
 _SENTENCE_COLUMNS = ["dialect_region", "gender", "age", "reference", "dit_hypothesis", "dat_hypothesis"]
 
 SHOW_ALL = "all"
 SHOW_DIT_DIFFERS = "dit_differs"  # DIT and the reference have different words at the occurrence
 SHOW_MODELS_DIFFER = "models_differ"  # DIT and DAT transcribed the occurrence differently
+
+
+class _Side(NamedTuple):
+    """One transcript paired with the searched word: which alignment holds it, in which column, and what an
+    occurrence without a word on that side counts as."""
+    prefix: str  # "ref", "dit" or "dat": the table columns are <prefix>_word, <prefix>_result, <prefix>_similarity
+    model: str
+    column: str
+    missing: str
+    missing_label: str
+
+
+_SIDES: dict[str, tuple[str, list[_Side]]] = {
+    # A reference word: DIT and DAT are the hypothesis of REF -> DIT and REF -> DAT.
+    "reference": ("ref_word", [
+        _Side("dit", DIT_MODEL, "hypothesis_word", DELETION, DELETION_LABEL),
+        _Side("dat", DAT_MODEL, "hypothesis_word", DELETION, DELETION_LABEL),
+    ]),
+    # A DAT word: DIT is the hypothesis of DAT -> DIT (no DIT word = DIT dropped it, shown like a deletion), the
+    # reference is the source of REF -> DAT (no reference word = DAT wrote a word the reference does not have).
+    "dat": ("dat_word", [
+        _Side("dit", DAT_DIT_MODEL, "hypothesis_word", DELETION, DELETION_LABEL),
+        _Side("ref", DAT_MODEL, "reference_word", INSERTION, INSERTION_LABEL),
+    ]),
+}
 
 
 def _result(words: pd.Series, searched_word: str, missing: str) -> pd.Series:
@@ -58,35 +84,25 @@ def build_occurrence_table(word_rows: pd.DataFrame, word: str, anchor: Anchor = 
     Returns one row per (dataset, path, reference_index) with `dit_word`/`dat_word` (deletions as
     `DELETION_LABEL`), `dit_result`/`dat_result` (exact match / variant / deletion) and both similarities.
 
-    anchor="dit": `word_rows` holds the REF -> DIT and DAT -> DIT alignments whose DIT word is `word`.
-    Returns one row per (dataset, path, hypothesis_index) with `ref_word`/`dat_word` (no word on that side,
-    i.e. DIT inserted the word, as `INSERTION_LABEL`), `ref_result`/`dat_result` (exact match / variant /
-    insertion) and both similarities.
+    anchor="dat": `word_rows` holds the REF -> DAT and DAT -> DIT alignments of DAT word `word`, with `dat_index`.
+    Returns one row per (dataset, path, dat_index) with `dit_word` (no DIT word as `DELETION_LABEL`) and `ref_word`
+    (no reference word as `INSERTION_LABEL`), `dit_result`/`ref_result` and both similarities.
 
     Either way the table has `ref_word`, `dit_word` and `dat_word` (the searched word fills its own column) and
     the sentence columns that are present.
     """
     key = occurrence_key(anchor)
-    if anchor == "reference":
-        # The searched word is the reference word; the other transcripts are in `hypothesis_word`.
-        sides = {"dit": DIT_MODEL, "dat": DAT_MODEL}
-        other_column, own_column, missing, missing_label = "hypothesis_word", "ref_word", DELETION, DELETION_LABEL
-    else:
-        # The searched word is the DIT word; the reference (REF -> DIT) and DAT (DAT -> DIT) are in
-        # `reference_word`, the source side of those alignments.
-        sides = {"ref": DIT_MODEL, "dat": DAT_DIT_MODEL}
-        other_column, own_column, missing, missing_label = "reference_word", "dit_word", INSERTION, INSERTION_LABEL
+    own_column, sides = _SIDES[anchor]
 
-    def model_side(model: str, prefix: str) -> pd.DataFrame:
-        side = word_rows[word_rows["model"] == model][key + [other_column, "similarity"]]
-        side = side.assign(**{f"{prefix}_result": _result(side[other_column], word, missing)})
-        return side.rename(columns={other_column: f"{prefix}_word", "similarity": f"{prefix}_similarity"})
+    def model_side(side: _Side) -> pd.DataFrame:
+        rows = word_rows[word_rows["model"] == side.model][key + [side.column, "similarity"]]
+        rows = rows.assign(**{f"{side.prefix}_result": _result(rows[side.column], word, side.missing)})
+        return rows.rename(columns={side.column: f"{side.prefix}_word", "similarity": f"{side.prefix}_similarity"})
 
     rows = word_rows.assign(dataset=word_rows["dataset"].astype(str))
-    (first, first_model), (second, second_model) = sides.items()
-    occurrences = model_side(first_model, first).merge(
-        model_side(second_model, second), on=key, how="outer",
-    ) if not word_rows.empty else pd.DataFrame(columns=key)
+    first, second = sides
+    occurrences = model_side(first).merge(model_side(second), on=key, how="outer") if not word_rows.empty \
+        else pd.DataFrame(columns=key)
     occurrences = occurrences.assign(dataset=occurrences["dataset"].astype(str))
 
     sentence_columns = [c for c in _SENTENCE_COLUMNS if c in rows.columns]
@@ -95,10 +111,10 @@ def build_occurrence_table(word_rows: pd.DataFrame, word: str, anchor: Anchor = 
     if "dialect_region" in table:
         table["dialect_region"] = table["dialect_region"].astype(str)
 
-    for prefix in sides:
-        word_column = f"{prefix}_word"
+    for side in sides:
+        word_column = f"{side.prefix}_word"
         if word_column in table:
-            table[word_column] = table[word_column].fillna(missing_label)
+            table[word_column] = table[word_column].fillna(side.missing_label)
     table[own_column] = word
     return table.sort_values(key).reset_index(drop=True)
 
