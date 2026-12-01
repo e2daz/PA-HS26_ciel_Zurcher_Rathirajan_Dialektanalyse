@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pages.render_helpers import _corpus_summary as summary, _occurrences as occurrences  # noqa: E402
+from views.render_helpers import _corpus_summary as summary, _occurrences as occurrences  # noqa: E402
 from _auth import render_audio_gate  # noqa: E402
 from _data import corpus_sentences, sentence_alignments  # noqa: E402
 from _filters import render_region_filter, shared_filters  # noqa: E402

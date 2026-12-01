@@ -10,7 +10,7 @@ from pathlib import Path
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pages.render_helpers import _regional_distance as regional
+from views.render_helpers import _regional_distance as regional
 from _data import (  # noqa: E402
     ALL_DATASETS, STT4SG, REGIONS,
     filter_preterite, load_region_alignments_and_metadata, per_sentence_cost,
