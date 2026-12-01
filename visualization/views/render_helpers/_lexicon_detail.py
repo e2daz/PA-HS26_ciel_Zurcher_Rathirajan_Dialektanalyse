@@ -88,13 +88,13 @@ _GRAPH_RANK_LABELS = {
 
 _VARIANT_TABLE_HEIGHT = 350
 
-# First column of the Overview word tables: an arrow that opens the row's word (DIAL-35). It names the view it
-# opens, so a reader sees whether the word opens as a reference word or as a DAT word (DIAL-38).
-_OPEN_COLUMN = "open"
-_OPEN_LABELS: dict[str, str] = {"reference": "→ Reference", "dat": "→ DAT"}
+# Words that open another analysis get an arrow in their own cell, e.g. "abends →" (DIAL-35). The column title
+# names the view the arrow opens, so a reader sees whether it is the reference or the DAT view (DIAL-38).
+_OPEN_ARROW = " →"
+_OPEN_TITLES: dict[str, str] = {"reference": "opens reference view", "dat": "opens DAT view"}
 _OPEN_HELP: dict[str, str] = {
-    "reference": "Click to open this word as a reference word: what DIT and DAT wrote for it.",
-    "dat": "Click to open this word as a DAT word: what DIT wrote where DAT has it.",
+    "reference": "Click a word with → to open it as a reference word: what DIT and DAT wrote for it.",
+    "dat": "Click a word with → to open it as a DAT word: what DIT wrote where DAT has it.",
 }
 _OPEN_CLICKS_KEY = "_overview_open_clicks"
 
@@ -190,12 +190,12 @@ def _clamp_region_variants() -> None:
 
 def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_side: SearchSide | None, key: str,
                 column_config: dict) -> None:
-    """A word table of the Overview tab. Every row with a word starts with an arrow naming the view it opens,
-    e.g. "→ DAT"; clicking it opens that word as a `open_side` word (DIAL-35, DIAL-38). With `open_side=None` the table has no arrows, e.g. for DIT words,
-    which can't be searched (DIAL-38).
+    """A word table of the Overview tab. Every word that can be opened carries an arrow ("abends →"); clicking it
+    opens that word as a `open_side` word (DIAL-35, DIAL-38). With `open_side=None` the table has no arrows, e.g.
+    for DIT words, which can't be searched.
 
     Row selection would show a checkbox, which reads as "select this row" rather than "go to this word", so the
-    table selects single cells instead and only reacts to the arrow column.
+    table selects single cells instead and only reacts to the word column.
     """
     if ctx.open_word is None or open_side is None:
         st.dataframe(table, width="stretch", height=_VARIANT_TABLE_HEIGHT, hide_index=True,
@@ -204,14 +204,18 @@ def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_si
 
     # Deletion/insertion rows have no word to open (NaN, or a label in brackets such as "(inserted)").
     openable = table[word_column].map(lambda word: isinstance(word, str) and not word.startswith("("))
-    shown = table.assign(**{_OPEN_COLUMN: openable.map({True: _OPEN_LABELS[open_side], False: ""})})
-    shown = shown[[_OPEN_COLUMN, *table.columns]]
-    # A new key after every arrow click clears the selection, so the same arrow can be clicked again later.
+    shown = table.assign(**{word_column: table[word_column].where(~openable, table[word_column] + _OPEN_ARROW)})
+    # The word column's title says where the arrow leads, e.g. "Reference word · → opens reference view".
+    word_config = dict(column_config.get(word_column) or {})
+    title = word_config.get("label") or word_column
+    word_config["label"] = f"{title} · → {_OPEN_TITLES[open_side]}"
+    word_config["help"] = " ".join(filter(None, [word_config.get("help"), _OPEN_HELP[open_side]]))
+    # A new key after every click clears the selection, so the same word can be clicked again later.
     key = f"{key}_{st.session_state.get(_OPEN_CLICKS_KEY, 0)}"
 
-    def open_clicked_arrow() -> None:
+    def open_clicked_word() -> None:
         cells = st.session_state[key].selection.cells
-        if not cells or cells[0][1] != _OPEN_COLUMN:
+        if not cells or cells[0][1] != word_column:
             return
         row = cells[0][0]
         st.session_state[_OPEN_CLICKS_KEY] = st.session_state.get(_OPEN_CLICKS_KEY, 0) + 1
@@ -219,10 +223,8 @@ def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_si
             ctx.open_word(table.iloc[row][word_column], open_side)
 
     st.dataframe(shown, width="stretch", height=_VARIANT_TABLE_HEIGHT, hide_index=True,
-                 column_config={_OPEN_COLUMN: st.column_config.TextColumn("Open", width="small",
-                                                                          help=_OPEN_HELP[open_side]),
-                                **column_config},
-                 on_select=open_clicked_arrow, selection_mode="single-cell", key=key)
+                 column_config={**column_config, word_column: word_config},
+                 on_select=open_clicked_word, selection_mode="single-cell", key=key)
 
 
 def render_overview(ctx: WordContext) -> None:
@@ -264,7 +266,7 @@ def render_overview(ctx: WordContext) -> None:
     chart_help(
         "What each model wrote wherever the reference has this word, most frequent first. Whisper (DIT) ignores "
         "dialect, the FHNW model (DAT) knows Swiss German, so variants that only DIT has point to dialect.",
-        "Click a column header to sort. Click → DAT in a DAT row to see what DIT wrote where DAT has that word. "
+        "Click a column header to sort. Click a DAT word with → to see what DIT wrote where DAT has that word. "
         "Hover a number or column header to see what it means.",
     )
 
@@ -303,7 +305,7 @@ def _render_dat_overview(ctx: WordContext) -> None:
         "Wherever the FHNW model (DAT) wrote this word: what Whisper (DIT) wrote there and which reference word "
         "it stands for, most frequent first. DAT knows Swiss German and DIT doesn't, so DIT words that differ "
         "from the DAT word point to dialect.",
-        "Click a column header to sort, and click → Reference in a row to open that word as a reference word. "
+        "Click a column header to sort, and click a reference word with → to open it as a reference word. "
         "Hover a number or column header to see what it means.",
     )
 
