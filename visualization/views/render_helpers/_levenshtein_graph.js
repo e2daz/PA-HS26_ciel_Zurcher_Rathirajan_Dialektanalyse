@@ -78,7 +78,7 @@ let variantCount = variantStepper.set(loadVariantCount());
 let dragging = false;
 
 // Per searched word and search side, so manual grouping survives the iframe being rebuilt (e.g. another
-// variant count) and a word searched as reference and as DIT word keeps two separate layouts.
+// variant count) and a word searched as reference and as DAT word keeps two separate layouts.
 // Storing angles instead of coordinates keeps them valid when the ring spacing changes.
 const centerLabel = graphData.center_label || "Reference";
 const variantLabel = graphData.variant_label || "DIT variants";

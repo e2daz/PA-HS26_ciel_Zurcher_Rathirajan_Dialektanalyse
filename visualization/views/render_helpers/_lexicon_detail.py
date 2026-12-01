@@ -16,12 +16,12 @@ sys.path.insert(0, str(_VIS_DIR))
 from _auth import render_audio_gate  # noqa: E402
 from _help import chart_help  # noqa: E402
 from _layout import control_stack  # noqa: E402
-from _data import SearchSide, tfidf_matrix_pairs  # noqa: E402
+from _data import CloudMode, SearchSide, tfidf_matrix_pairs  # noqa: E402
 from views.render_helpers import _levenshtein_graph, _occurrences as occurrences  # noqa: E402
 from lexicon_graph import build_levenshtein_ring_graph  # noqa: E402
 from occurrence_table import (  # noqa: E402
-    INSERTION_LABEL, SHOW_ALL, SHOW_DIT_DIFFERS, SHOW_MODELS_DIFFER, build_occurrence_table, filter_occurrences,
-    words_by_frequency,
+    DELETION_LABEL, INSERTION_LABEL, SHOW_ALL, SHOW_DIT_DIFFERS, SHOW_MODELS_DIFFER, build_occurrence_table,
+    filter_occurrences, words_by_frequency,
 )
 
 _HYPOTHESIS_TABLE_COLUMN_CONFIG = {
@@ -46,27 +46,37 @@ _HYPOTHESIS_TABLE_COLUMN_CONFIG = {
 # All of these go to the graph at once, so the variant count can change there without a rerun.
 _GRAPH_MAX_VARIANTS = 100
 
-# Overview tables of a searched DIT word: the reference and DAT words it was aligned to.
-_SOURCE_TABLE_COLUMN_CONFIG = {
-    "reference_word": st.column_config.TextColumn(
-        help=f"A reference word DIT wrote the searched word for. {INSERTION_LABEL} = DIT wrote it where the "
-             "reference has no word.",
-    ),
-    "dat_word": st.column_config.TextColumn(
-        "DAT word",
-        help=f"The DAT word aligned to the searched DIT word. {INSERTION_LABEL} = DAT has no word there.",
+# Overview tables of a searched DAT word (DIAL-38): the DIT words aligned to it and the reference words behind it.
+_DAT_VARIANT_TABLE_COLUMN_CONFIG = {
+    "hypothesis_word": st.column_config.TextColumn(
+        "DIT word",
+        help=f"What Whisper (DIT) wrote where DAT has the searched word. Empty ({DELETION_LABEL} in Occurrences) = "
+             "DIT has no word there.",
     ),
     "count": st.column_config.NumberColumn(
-        help="Number of times DIT wrote the searched word where the other transcript has this word.",
+        help="Number of times DIT wrote this word where DAT has the searched word.",
     ),
     "mean sim": st.column_config.NumberColumn(
-        help="Average alignment similarity between this word and the searched DIT word. Higher = lexically and "
+        help="Average alignment similarity between this DIT word and the searched DAT word. Higher = lexically and "
              "positionally closer.",
     ),
     "TF-IDF": st.column_config.NumberColumn(
-        help="Highest TF-IDF of the (ref, DIT word) pair across the selected regions. Matches the word-cloud "
-             "metric.",
+        help="Highest TF-IDF of the (DAT, DIT) pair across the selected regions. Matches the word cloud's "
+             "DAT → DIT metric.",
         format="%.5f",
+    ),
+}
+_DAT_REFERENCE_TABLE_COLUMN_CONFIG = {
+    "reference_word": st.column_config.TextColumn(
+        "Reference word",
+        help=f"The reference word DAT wrote the searched word for. {INSERTION_LABEL} = DAT wrote it where the "
+             "reference has no word.",
+    ),
+    "count": st.column_config.NumberColumn(
+        help="Number of times DAT wrote the searched word for this reference word.",
+    ),
+    "mean sim": st.column_config.NumberColumn(
+        help="Average alignment similarity between this reference word and the searched DAT word.",
     ),
 }
 
@@ -118,19 +128,19 @@ _OCCURRENCE_COLUMN_CONFIG = {
     "dataset": st.column_config.TextColumn("dataset"),
 }
 
-# Occurrences of a searched DIT word: one row per DIT token, with its reference and DAT word.
-_DIT_OCCURRENCE_COLUMN_CONFIG = {
+# Occurrences of a searched DAT word (DIAL-38): one row per DAT token, with its DIT word and its reference word.
+_DAT_OCCURRENCE_COLUMN_CONFIG = {
     "dialect_region": st.column_config.TextColumn("region"),
-    "ref_word": st.column_config.TextColumn("reference", help="The reference word DIT wrote this word for."),
-    "dat_word": st.column_config.TextColumn("DAT", help="The DAT word aligned to this DIT word."),
+    "dit_word": st.column_config.TextColumn("DIT", help="The DIT word aligned to this DAT word."),
+    "ref_word": st.column_config.TextColumn("reference", help="The reference word DAT wrote this word for."),
+    "dit_similarity": st.column_config.NumberColumn("DIT sim", format="%.2f",
+                                                    help="Alignment similarity of the DIT word to the DAT word."),
     "ref_similarity": st.column_config.NumberColumn("REF sim", format="%.2f",
-                                                    help="Alignment similarity of the reference word to the DIT word."),
-    "dat_similarity": st.column_config.NumberColumn("DAT sim", format="%.2f",
-                                                    help="Alignment similarity of the DAT word to the DIT word."),
+                                                    help="Alignment similarity of the reference word to the DAT word."),
     "reference": st.column_config.TextColumn("reference sentence", width="large"),
     "dit_hypothesis": st.column_config.TextColumn("DIT transcript", width="large"),
     "dat_hypothesis": st.column_config.TextColumn("DAT transcript", width="large"),
-    "position": st.column_config.NumberColumn("pos", help="Word position in the DIT transcript (1 = first)."),
+    "position": st.column_config.NumberColumn("pos", help="Word position in the DAT transcript (1 = first)."),
     "dataset": st.column_config.TextColumn("dataset"),
 }
 
@@ -139,8 +149,8 @@ _DIT_OCCURRENCE_COLUMN_CONFIG = {
 class WordContext:
     """Everything an analysis tab needs to render one searched word."""
     word: str
-    # Alignments of the word itself: REF -> DIT and REF -> DAT for a reference word, REF -> DIT and DAT -> DIT
-    # for a DIT word (see `_data.word_alignments`).
+    # Alignments of the word itself: REF -> DIT and REF -> DAT for a reference word, REF -> DAT and DAT -> DIT
+    # for a DAT word (see `_data.word_alignments`).
     word_rows: pd.DataFrame
     sentence_rows: pd.DataFrame  # every alignment of the sentences containing the word
     regions: list[str]
@@ -151,11 +161,22 @@ class WordContext:
     open_word: Callable[[object, SearchSide], None] | None = None
 
     @property
-    def is_dit(self) -> bool:
-        return self.side == "dit"
+    def is_dat(self) -> bool:
+        return self.side == "dat"
 
     def rows_of(self, model: str) -> pd.DataFrame:
         return self.word_rows[self.word_rows["model"] == model]
+
+    @property
+    def dit_rows(self) -> pd.DataFrame:
+        """What DIT wrote for the searched word, with the DIT word in `hypothesis_word`: REF -> DIT for a reference
+        word, DAT -> DIT for a DAT word. The Levenshtein and Regions tabs show these variants either way."""
+        return self.rows_of("dat-dit" if self.is_dat else "dialect-ignorant")
+
+    @property
+    def tfidf_mode(self) -> CloudMode:
+        """The word cloud pairs whose TF-IDF scores the DIT variants: (reference, DIT) or (DAT, DIT)."""
+        return "dat_dit" if self.is_dat else "ref_dit"
 
 
 def _clamp_region_variants() -> None:
@@ -163,15 +184,16 @@ def _clamp_region_variants() -> None:
     st.session_state["region_dist_top_n"] = min(30, max(5, st.session_state["region_dist_top_n"]))
 
 
-def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_side: SearchSide, key: str,
+def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_side: SearchSide | None, key: str,
                 column_config: dict) -> None:
     """A word table of the Overview tab. Every row with a word starts with an arrow; clicking the arrow opens
-    that word as a `open_side` word (DIAL-35).
+    that word as a `open_side` word (DIAL-35). With `open_side=None` the table has no arrows, e.g. for DIT words,
+    which can't be searched (DIAL-38).
 
     Row selection would show a checkbox, which reads as "select this row" rather than "go to this word", so the
     table selects single cells instead and only reacts to the arrow column.
     """
-    if ctx.open_word is None:
+    if ctx.open_word is None or open_side is None:
         st.dataframe(table, width="stretch", height=_VARIANT_TABLE_HEIGHT, hide_index=True,
                      column_config=column_config)
         return
@@ -198,9 +220,9 @@ def _word_table(table: pd.DataFrame, word_column: str, ctx: WordContext, open_si
 
 
 def render_overview(ctx: WordContext) -> None:
-    """General figures for the word and its most frequent variants (reference word) or sources (DIT word)."""
-    if ctx.is_dit:
-        _render_dit_overview(ctx)
+    """General figures for the word and its most frequent variants, for a reference word or a DAT word."""
+    if ctx.is_dat:
+        _render_dat_overview(ctx)
         return
 
     dit_rows = ctx.rows_of("dialect-ignorant")
@@ -222,94 +244,87 @@ def render_overview(ctx: WordContext) -> None:
     col_dit_table, col_dat_table = st.columns(2)
     with col_dit_table:
         st.markdown("**Dialect-Ignorant-Transcript (DIT, Whisper-large-v2)**")
+        # No arrows: DIT words can't be searched (DIAL-38).
         _word_table(
-            _hypothesis_table(dit_rows, ctx.word, "dialect-ignorant", ctx.regions, ctx.include_preterite, ctx.dataset)
-            .sort_values("count", ascending=False).reset_index(drop=True),
-            "hypothesis_word", ctx, "dit", f"overview_dit_table_{ctx.word}", _HYPOTHESIS_TABLE_COLUMN_CONFIG,
+            _hypothesis_table(dit_rows, ctx, "ref_dit").sort_values("count", ascending=False).reset_index(drop=True),
+            "hypothesis_word", ctx, None, f"overview_dit_table_{ctx.word}", _HYPOTHESIS_TABLE_COLUMN_CONFIG,
         )
     with col_dat_table:
         st.markdown("**Dialect-Aware-Transcript (DAT, FHNW STT4SG)**")
         _word_table(
-            _hypothesis_table(dat_rows, ctx.word, "dialect-aware", ctx.regions, ctx.include_preterite, ctx.dataset)
-            .reset_index(drop=True),
-            "hypothesis_word", ctx, "reference", f"overview_dat_table_{ctx.word}", _HYPOTHESIS_TABLE_COLUMN_CONFIG,
+            _hypothesis_table(dat_rows, ctx, None).reset_index(drop=True),
+            "hypothesis_word", ctx, "dat", f"overview_dat_table_{ctx.word}", _HYPOTHESIS_TABLE_COLUMN_CONFIG,
         )
     chart_help(
         "What each model wrote wherever the reference has this word, most frequent first. Whisper (DIT) ignores "
         "dialect, the FHNW model (DAT) knows Swiss German, so variants that only DIT has point to dialect.",
-        "Click a column header to sort. Click → in a DIT row to see which reference words DIT writes that word "
-        "for, or in a DAT row to open it as a reference word. Hover a number or column header to see what it means.",
+        "Click a column header to sort. Click → in a DAT row to see which DIT words are aligned to that DAT word. "
+        "Hover a number or column header to see what it means.",
     )
 
 
-def _render_dit_overview(ctx: WordContext) -> None:
-    """Overview of a searched DIT word: which reference words and which DAT words it was written for."""
-    ref_rows = ctx.rows_of("dialect-ignorant")
-    dat_rows = ctx.rows_of("dat-dit")
+def _render_dat_overview(ctx: WordContext) -> None:
+    """Overview of a searched DAT word (DIAL-38): which DIT words are aligned to it, like the DIT table of a
+    reference word, and which reference words DAT wrote it for."""
+    dit_rows = ctx.dit_rows
+    ref_rows = ctx.rows_of("dialect-aware")
 
-    def source_count(rows: pd.DataFrame) -> int:
-        sources = rows["reference_word"].dropna()
-        return sources[sources != ctx.word].nunique()
+    def distinct_other(words: pd.Series) -> int:
+        words = words.dropna()
+        return words[words != ctx.word].nunique()
 
-    col_occurrences, col_sentences, col_ref, col_dat = st.columns(4)
-    col_occurrences.metric("Occurrences", f"{len(ref_rows):,}",
-                           help=f"How often DIT wrote the word in the {len(ctx.regions)} selected region(s).")
-    col_sentences.metric("Sentences", f"{ref_rows['path'].nunique():,}")
-    col_ref.metric("Reference words", f"{source_count(ref_rows):,}",
-                   help="Different reference words DIT wrote it for, excluding the word itself and insertions.")
-    col_dat.metric("DAT words", f"{source_count(dat_rows):,}",
-                   help="Different DAT words aligned to it, excluding the word itself and insertions.")
+    col_occurrences, col_sentences, col_dit, col_ref = st.columns(4)
+    col_occurrences.metric("Occurrences", f"{len(dit_rows):,}",
+                           help=f"How often DAT wrote the word in the {len(ctx.regions)} selected region(s).")
+    col_sentences.metric("Sentences", f"{dit_rows['path'].nunique():,}")
+    col_dit.metric("DIT variants", f"{distinct_other(dit_rows['hypothesis_word']):,}",
+                   help="Different words DIT wrote where DAT has this word, excluding the word itself.")
+    col_ref.metric("Reference words", f"{distinct_other(ref_rows['reference_word']):,}",
+                   help="Different reference words DAT wrote it for, excluding the word itself and insertions.")
 
-    col_ref_table, col_dat_table = st.columns(2)
+    col_dit_table, col_ref_table = st.columns(2)
+    with col_dit_table:
+        st.markdown("**DIT words aligned to it (DAT → DIT)**")
+        _word_table(
+            _hypothesis_table(dit_rows, ctx, "dat_dit").sort_values("count", ascending=False).reset_index(drop=True),
+            "hypothesis_word", ctx, None, f"overview_dit_table_dat_{ctx.word}", _DAT_VARIANT_TABLE_COLUMN_CONFIG,
+        )
     with col_ref_table:
-        st.markdown("**Reference words DIT wrote it for (REF → DIT)**")
-        _word_table(_source_table(ref_rows, ctx, with_tfidf=True), "reference_word", ctx, "reference",
-                    f"overview_ref_table_dit_{ctx.word}", _SOURCE_TABLE_COLUMN_CONFIG)
-    with col_dat_table:
-        st.markdown("**DAT words aligned to it (DAT → DIT)**")
-        _word_table(_source_table(dat_rows, ctx, with_tfidf=False).rename(columns={"reference_word": "dat_word"}),
-                    "dat_word", ctx, "reference", f"overview_dat_table_dit_{ctx.word}", _SOURCE_TABLE_COLUMN_CONFIG)
+        st.markdown("**Reference words DAT wrote it for (REF → DAT)**")
+        _word_table(_reference_table(ref_rows), "reference_word", ctx, "reference",
+                    f"overview_ref_table_dat_{ctx.word}", _DAT_REFERENCE_TABLE_COLUMN_CONFIG)
     chart_help(
-        "Wherever Whisper (DIT) wrote this word: which word the reference has there and which word the FHNW model "
-        "(DAT) wrote, most frequent first. Several reference words behind one DIT word show that different words "
-        f"sound alike in dialect. {INSERTION_LABEL} means there is no word on that side.",
-        "Click a column header to sort, and click → in a row to open that word as a reference word. Hover a "
-        "number or column header to see what it means.",
+        "Wherever the FHNW model (DAT) wrote this word: what Whisper (DIT) wrote there and which reference word "
+        "it stands for, most frequent first. DAT knows Swiss German and DIT doesn't, so DIT words that differ "
+        "from the DAT word point to dialect.",
+        "Click a column header to sort, and click → in a reference row to open that word as a reference word. "
+        "Hover a number or column header to see what it means.",
     )
 
 
-def _source_table(rows: pd.DataFrame, ctx: WordContext, with_tfidf: bool) -> pd.DataFrame:
-    """Words aligned to the searched DIT word (in `reference_word`) with count, mean similarity and, for the
-    reference side, TF-IDF; most frequent first. Insertions are one row labelled `INSERTION_LABEL`."""
+def _reference_table(rows: pd.DataFrame) -> pd.DataFrame:
+    """Reference words behind a searched DAT word (REF -> DAT rows) with count and mean similarity, most frequent
+    first. A DAT word where the reference has none is one row labelled `INSERTION_LABEL`."""
     out = (
         rows.groupby("reference_word", dropna=False)
         .agg(count=("path", "size"), mean_sim=("similarity", "mean"))
         .reset_index()
     )
     out["mean sim"] = out["mean_sim"].round(3)
-    columns = ["reference_word", "count", "mean sim"]
-    if with_tfidf:
-        lookup = _pair_tfidf_lookup(ctx.regions, ctx.include_preterite, ctx.dataset)
-        out["TF-IDF"] = out["reference_word"].apply(lambda ref: lookup(ref, ctx.word)).round(5)
-        columns.append("TF-IDF")
     out["reference_word"] = out["reference_word"].fillna(INSERTION_LABEL)
-    return out[columns].sort_values("count", ascending=False).reset_index(drop=True)
+    return out[["reference_word", "count", "mean sim"]].sort_values("count", ascending=False).reset_index(drop=True)
 
 
 def render_levenshtein_graph(ctx: WordContext) -> None:
-    """Render the top variants (reference word) or reference sources (DIT word) on rings by edit distance."""
+    """Render the top DIT variants of the searched reference or DAT word on rings by edit distance."""
     word = ctx.word
-    dit_rows = ctx.rows_of("dialect-ignorant")
-    lookup = _pair_tfidf_lookup(ctx.regions, ctx.include_preterite, ctx.dataset)
-    if ctx.is_dit:
-        # Around a DIT word: the reference words DIT wrote it for.
-        variant_column, labels = "reference_word", {"center_label": "DIT", "variant_label": "reference words"}
-        tfidf = {ref: lookup(ref, word) for ref in dit_rows[variant_column].dropna().unique()}
-        what = "The reference words DIT wrote this word for, by spelling distance."
-    else:
-        variant_column, labels = "hypothesis_word", {"center_label": "Reference", "variant_label": "DIT variants"}
-        tfidf = {hyp: lookup(word, hyp) for hyp in dit_rows[variant_column].dropna().unique()}
-        what = "The DIT variants of the word by spelling distance."
+    dit_rows = ctx.dit_rows
+    lookup = _pair_tfidf_lookup(ctx.regions, ctx.include_preterite, ctx.dataset, ctx.tfidf_mode)
+    variant_column = "hypothesis_word"
+    labels = {"center_label": "DAT" if ctx.is_dat else "Reference", "variant_label": "DIT variants"}
+    tfidf = {hyp: lookup(word, hyp) for hyp in dit_rows[variant_column].dropna().unique()}
+    what = ("What DIT wrote where DAT has this word, by spelling distance." if ctx.is_dat
+            else "The DIT variants of the word by spelling distance.")
 
     # One graph per ranking, so the ranking can be switched in the graph's own controls without a rerun.
     graphs = {
@@ -329,20 +344,14 @@ def render_levenshtein_graph(ctx: WordContext) -> None:
 
 def render_regional_distribution(ctx: WordContext) -> None:
     """Heatmap of where the searched word and its DIT variants occur across the dialect regions.
-    The exact match (hypothesis == reference) is the first row, so each variant can be compared
-    against how often DIT simply transcribed the reference word.
+    The exact match (hypothesis == searched word) is the first row, so each variant can be compared
+    against how often DIT simply wrote the searched word.
 
-    For a DIT word the rows are the reference words DIT wrote it for, with the exact match first again."""
+    For a DAT word the variants are what DIT wrote where DAT has the word (DAT -> DIT); the heatmap is the same."""
     word, selected_regions = ctx.word, ctx.regions
-    # Renamed to `hypothesis_word` for a DIT word, so the heatmap code below is shared by both sides.
-    variant_column = "reference_word" if ctx.is_dit else "hypothesis_word"
-    dit_rows = ctx.rows_of("dialect-ignorant")
-    dit_rows = dit_rows[dit_rows[variant_column].notna()]
-    if ctx.is_dit:
-        dit_rows = dit_rows.drop(columns="hypothesis_word").rename(columns={variant_column: "hypothesis_word"})
-        variant_noun, axis_title = "reference words", "Reference word"
-    else:
-        variant_noun, axis_title = "DIT variants", "DIT transcription"
+    dit_rows = ctx.dit_rows
+    dit_rows = dit_rows[dit_rows["hypothesis_word"].notna()]
+    variant_noun, axis_title = "DIT variants", "DIT transcription"
     if dit_rows.empty:
         st.caption("No DIT transcriptions to show for the selected regions.")
         return
@@ -414,7 +423,7 @@ def render_regional_distribution(ctx: WordContext) -> None:
     cells = base.mark_rect().encode(
         color=alt.Color("value:Q", scale=color_scale, legend=alt.Legend(title=value_title)),
         tooltip=[
-            alt.Tooltip("row:N", title="Reference word" if ctx.is_dit else "Transcription"),
+            alt.Tooltip("row:N", title="Transcription"),
             alt.Tooltip("dialect_region:N", title="Region"),
             alt.Tooltip("count:Q", title="Count"),
             alt.Tooltip("value:Q", title=value_title, format=value_format),
@@ -433,9 +442,9 @@ def render_regional_distribution(ctx: WordContext) -> None:
     st.altair_chart((cells + labels).properties(height=min(486, 26 * len(row_order) + 40)),
                     width="stretch")
     what = (
-        "In which regions DIT wrote the word where the reference has it too (first row), and in which it wrote "
-        "it for one of the most frequent other reference words (rows below)."
-        if ctx.is_dit else
+        "Where DAT has the word: in which regions DIT wrote the same word (first row) and in which it wrote "
+        "one of the most frequent variants (rows below)."
+        if ctx.is_dat else
         "In which regions DIT wrote the word correctly (first row) and in which it wrote one of the most "
         "frequent variants (rows below)."
     )
@@ -452,7 +461,7 @@ def render_occurrences(ctx: WordContext) -> None:
     controls = control_stack()
     table = build_occurrence_table(ctx.word_rows, ctx.word, anchor=ctx.side)
     # Per word and side, so filter values never refer to another word's transcriptions.
-    key = f"occurrences_dit_{ctx.word}" if ctx.is_dit else f"occurrences_{ctx.word}"
+    key = f"occurrences_dat_{ctx.word}" if ctx.is_dat else f"occurrences_{ctx.word}"
 
     search = occurrences.search_input(
         controls, key,
@@ -462,31 +471,31 @@ def render_occurrences(ctx: WordContext) -> None:
                                   help="All occurrences, only those where Whisper (DIT) and the reference have "
                                        "different words, or only those where DIT and DAT disagree.")
     # Three short filters fit side by side in the half-width stack, which keeps the table higher up.
-    col_other, col_dat, col_region = controls.columns(3)
-    # For a reference word the first filter is what DIT wrote; for a DIT word it is the reference word.
-    other_column, other_label = ("ref_word", "Reference word") if ctx.is_dit else ("dit_word", "DIT transcription")
-    other_words = col_other.multiselect(other_label, words_by_frequency(table, other_column),
-                                        key=f"{key}_{'ref' if ctx.is_dit else 'dit'}", persist_state="session",
-                                        placeholder="All", help="Most frequent first.")
-    dat_words = col_dat.multiselect("DAT transcription", words_by_frequency(table, "dat_word"),
-                                    key=f"{key}_dat", persist_state="session", placeholder="All",
+    col_dit, col_other, col_region = controls.columns(3)
+    dit_words = col_dit.multiselect("DIT transcription", words_by_frequency(table, "dit_word"),
+                                    key=f"{key}_dit", persist_state="session", placeholder="All",
                                     help="Most frequent first.")
+    # The second filter is the transcript that isn't searched: DAT for a reference word, the reference for a DAT word.
+    other_column, other_label = ("ref_word", "Reference word") if ctx.is_dat else ("dat_word", "DAT transcription")
+    other_words = col_other.multiselect(other_label, words_by_frequency(table, other_column),
+                                        key=f"{key}_{'ref' if ctx.is_dat else 'dat'}", persist_state="session",
+                                        placeholder="All", help="Most frequent first.")
     regions = occurrences.region_filter(col_region, key, table["dialect_region"])
 
-    word_filter = {"ref_words": other_words} if ctx.is_dit else {"dit_words": other_words}
-    filtered = filter_occurrences(table, search, dat_words=dat_words, regions=regions, show=show, **word_filter)
+    other_filter = {"ref_words": other_words} if ctx.is_dat else {"dat_words": other_words}
+    filtered = filter_occurrences(table, search, dit_words=dit_words, regions=regions, show=show, **other_filter)
 
-    index_column = "hypothesis_index" if ctx.is_dit else "reference_index"
+    index_column = "dat_index" if ctx.is_dat else "reference_index"
     row = occurrences.selectable_table(
         filtered.assign(position=filtered[index_column] + 1), len(table), key=key,
-        column_config=_DIT_OCCURRENCE_COLUMN_CONFIG if ctx.is_dit else _OCCURRENCE_COLUMN_CONFIG,
-        filter_state=(search, show, tuple(other_words), tuple(dat_words), tuple(regions)),
+        column_config=_DAT_OCCURRENCE_COLUMN_CONFIG if ctx.is_dat else _OCCURRENCE_COLUMN_CONFIG,
+        filter_state=(search, show, tuple(dit_words), tuple(other_words), tuple(regions)),
         noun="occurrences", show_dataset=table["dataset"].nunique() > 1,
     )
-    if ctx.is_dit:
-        what = ("Every place Whisper (DIT) wrote the word, with the reference word and the FHNW model's (DAT) word "
-                f"aligned to it. 'sim' is how close that word is to the DIT word (1 = identical); {INSERTION_LABEL} "
-                "means there is no word on that side.")
+    if ctx.is_dat:
+        what = ("Every place the FHNW model (DAT) wrote the word, with what Whisper (DIT) wrote there and the "
+                f"reference word. 'sim' is how close that word is to the DAT word (1 = identical); {DELETION_LABEL} "
+                f"means DIT has no word there, {INSERTION_LABEL} that the reference has none.")
     else:
         what = ("Every place the word appears in the reference, with what Whisper (DIT) and the FHNW model (DAT) "
                 "wrote there. 'sim' is how close that word is to the reference (1 = identical).")
@@ -526,34 +535,26 @@ if (heading) {{
 </script>""", height=1)
 
 
-def _pair_tfidf_lookup(selected_regions: list[str], include_preterite: bool,
-                       dataset: str) -> Callable[[object, object], float]:
-    """Return (ref, DIT-hyp) -> highest TF-IDF of that pair across the selected regions; 0 for an identical
-    pair, a missing word or a pair the matrix doesn't have."""
-    matrix, _vocab, word_to_idx, region_order = tfidf_matrix_pairs(include_preterite, "ref_dit", dataset)
+def _pair_tfidf_lookup(selected_regions: list[str], include_preterite: bool, dataset: str,
+                       mode: CloudMode = "ref_dit") -> Callable[[object, object], float]:
+    """Return (source, DIT word) -> highest TF-IDF of that pair across the selected regions, where the source is
+    the reference word (mode="ref_dit") or the DAT word (mode="dat_dit"); 0 for an identical pair, a missing word
+    or a pair the matrix doesn't have."""
+    matrix, _vocab, word_to_idx, region_order = tfidf_matrix_pairs(include_preterite, mode, dataset)
     selected_idx = [i for i, r in enumerate(region_order) if r in selected_regions]
 
-    def lookup(ref, hyp):
-        if pd.isna(ref) or pd.isna(hyp) or ref == hyp or not selected_idx:
+    def lookup(source, hyp):
+        if pd.isna(source) or pd.isna(hyp) or source == hyp or not selected_idx:
             return 0.0
-        col = word_to_idx.get(f"{ref}+{hyp}")
+        col = word_to_idx.get(f"{source}+{hyp}")
         return float(matrix[selected_idx, col].max()) if col is not None else 0.0
 
     return lookup
 
 
-def _dit_tfidf_lookup(ref_word: str, selected_regions: list[str], include_preterite: bool,
-                      dataset: str) -> Callable[[str], float]:
-    """Return hyp -> highest TF-IDF of the (ref, DIT-hyp) pair across the selected regions."""
-    lookup = _pair_tfidf_lookup(selected_regions, include_preterite, dataset)
-    return lambda hyp: lookup(ref_word, hyp)
-
-
-def _hypothesis_table(slice_df: pd.DataFrame, ref_word: str, model: str,
-                      selected_regions: list[str], include_preterite: bool,
-                      dataset: str) -> pd.DataFrame:
-    """Hypothesis variants with count, per-variant mean similarity & TF-IDF score. Sorted by TF-IDF.
-    TF-IDF only for DIT-variants, not DAT-variants."""
+def _hypothesis_table(slice_df: pd.DataFrame, ctx: WordContext, tfidf_mode: CloudMode | None) -> pd.DataFrame:
+    """Hypothesis variants of the searched word with count and per-variant mean similarity. With `tfidf_mode`
+    (DIT variants only) also the TF-IDF of the (searched word, variant) pair, sorted by it; else by count."""
     out = (
         slice_df.groupby("hypothesis_word", dropna=False)
         .agg(count=("path", "size"), mean_sim=("similarity", "mean"))
@@ -561,14 +562,14 @@ def _hypothesis_table(slice_df: pd.DataFrame, ref_word: str, model: str,
     )
     out["mean sim"] = out["mean_sim"].round(3)
 
-    if model == "dialect-aware":
+    if tfidf_mode is None:
         return (
             out[["hypothesis_word", "count", "mean sim"]]
             .sort_values("count", ascending=False)
         )
 
-    lookup = _dit_tfidf_lookup(ref_word, selected_regions, include_preterite, dataset)
-    out["TF-IDF"] = out["hypothesis_word"].apply(lookup).round(5)
+    lookup = _pair_tfidf_lookup(ctx.regions, ctx.include_preterite, ctx.dataset, tfidf_mode)
+    out["TF-IDF"] = out["hypothesis_word"].apply(lambda hyp: lookup(ctx.word, hyp)).round(5)
     return (
         out[["hypothesis_word", "count", "mean sim", "TF-IDF"]]
         .sort_values("TF-IDF", ascending=False)
