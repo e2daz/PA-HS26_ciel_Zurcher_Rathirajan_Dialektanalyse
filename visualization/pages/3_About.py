@@ -11,7 +11,8 @@ import streamlit as st
 REPO_URL = "https://github.com/e2daz/PA-HS26_ciel_Zurcher_Rathirajan_Dialektanalyse"
 BA_REPO_URL = "https://github.com/michamettler/BA-FS26_ciel_Mettler_Dialektanalyse"
 CONTACT = "ciel@zhaw.ch"
-REGION_MAP = Path(__file__).resolve().parents[1] / "assets" / "dialect_regions.png"
+# Transparent PNGs from experiments/regions/export_region_map.py; they differ only in the legend text colour.
+REGION_MAPS = Path(__file__).resolve().parents[1] / "assets"
 
 # Input -> two transcripts -> alignment with the reference -> comparison.
 HOW_IT_WORKS = """
@@ -121,7 +122,8 @@ st.markdown(
     "The corpora group speakers into seven regions: **Basel**, **Bern**, **Graubünden**, **Innerschweiz**, "
     "**Ostschweiz**, **Wallis** and **Zürich**. The colours are the same as in the charts of the app."
 )
-st.image(str(REGION_MAP), width=820)
+theme = "dark" if st.context.theme.type == "dark" else "light"
+st.image(str(REGION_MAPS / f"dialect_regions_{theme}.png"), width=820)
 st.caption(
     "Aargau is hatched because its speakers belong to different regions depending on where they live. The grey "
     "cantons (Geneva, Vaud, Neuchâtel, Jura and Ticino) are French- or Italian-speaking and not part of the corpora."

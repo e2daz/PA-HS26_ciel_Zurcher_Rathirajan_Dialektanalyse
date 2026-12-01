@@ -1,8 +1,8 @@
 """Export the dialect region map for the About page (DIAL-37).
 
 The same map as regions.ipynb, drawn in the app's region colours (`REGION_COLORS`) so a region looks the same on the
-map as in the charts, and saved as a PNG under visualization/assets. The app only shows that image: the canton
-borders (swissBOUNDARIES3D, ~70 MB) are too large to load at run time.
+map as in the charts. Saved as two transparent PNGs under visualization/assets, one per app theme. The app only
+shows these images: the canton borders (swissBOUNDARIES3D, ~70 MB) are too large to load at run time.
 
 Run from the repository root: python experiments/regions/export_region_map.py
 """
@@ -18,7 +18,9 @@ sys.path.insert(0, str(ROOT / "visualization"))
 from _data import REGION_COLORS, REGIONS  # noqa: E402
 
 GPKG = Path(__file__).resolve().parent / "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg"
-OUTPUT = ROOT / "visualization" / "assets" / "dialect_regions.png"
+OUTPUT_DIR = ROOT / "visualization" / "assets"
+# Legend text colour per app theme; the PNGs are transparent, so the page background shows through.
+THEMES = {"light": "#31333f", "dark": "#fafafa"}
 MIXED = "Multiple subregions"
 
 REGION_OF_CANTON = {
@@ -46,6 +48,12 @@ def main() -> None:
         raise SystemExit(f"Cantons without a region: {unmapped}")
     cantons["region"] = cantons["name"].map(REGION_OF_CANTON)
 
+    for theme, text_color in THEMES.items():
+        _draw(cantons, OUTPUT_DIR / f"dialect_regions_{theme}.png", text_color)
+
+
+def _draw(cantons, output: Path, text_color: str) -> None:
+    """One map with a transparent background; only the legend text differs between the light and dark theme."""
     fig, ax = plt.subplots(figsize=(10, 6))
     cantons[cantons["region"].isna()].plot(ax=ax, color=OTHER_COLOR, edgecolor="none")
     for region in REGIONS:
@@ -63,11 +71,12 @@ def main() -> None:
     handles.append(mpatches.Patch(facecolor=OTHER_COLOR, edgecolor="black", label="Not in the corpora"))
     # Beside the map, so it covers no canton.
     ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=10, title="Dialect region",
-              title_fontsize=11, frameon=False)
+              title_fontsize=11, frameon=False, labelcolor=text_color).get_title().set_color(text_color)
     ax.set_axis_off()
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUTPUT, bbox_inches="tight", dpi=150, facecolor="white")
-    print(f"Wrote {OUTPUT.relative_to(ROOT)}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output, bbox_inches="tight", dpi=150, transparent=True)
+    plt.close(fig)
+    print(f"Wrote {output.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
