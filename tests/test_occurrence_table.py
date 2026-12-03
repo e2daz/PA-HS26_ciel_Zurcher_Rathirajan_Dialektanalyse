@@ -155,6 +155,21 @@ class TestDatAnchoredOccurrences(unittest.TestCase):
         self.assertEqual(filter_occurrences(self.table, show=SHOW_DIT_DIFFERS)["path"].tolist(), ["a", "c", "d"])
         self.assertEqual(filter_occurrences(self.table, search="NUN")["path"].tolist(), ["a"])
 
+    def test_no_dit_and_no_reference_word_is_not_a_difference(self):
+        # DAT wrote "jetzt" where neither the reference nor DIT has a word: "(deleted)" vs "(inserted)" are two
+        # labels for the same thing, no word, so DIT and the reference don't differ there.
+        rows = pd.concat([_dat_word_rows(), pd.DataFrame([
+            _dat_alignment("e", 4, "dialect-aware", None, 0.0),
+            _dat_alignment("e", 4, "dat-dit", None, 0.0),
+        ])], ignore_index=True)
+        table = build_occurrence_table(rows, "jetzt", anchor="dat")
+
+        self.assertEqual(table.loc[table["path"] == "e", ["dit_word", "ref_word"]].values.tolist(),
+                         [[DELETION_LABEL, INSERTION_LABEL]])
+        self.assertEqual(filter_occurrences(table, show=SHOW_DIT_DIFFERS)["path"].tolist(), ["a", "c", "d"])
+        # DIT still differs from DAT there: DAT has the word, DIT doesn't.
+        self.assertEqual(filter_occurrences(table, show=SHOW_MODELS_DIFFER)["path"].tolist(), ["a", "c", "e"])
+
     def test_unknown_anchor_raises(self):
         with self.assertRaises(ValueError):
             build_occurrence_table(_dat_word_rows(), "jetzt", anchor="dit")

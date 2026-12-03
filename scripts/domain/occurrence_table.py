@@ -139,12 +139,19 @@ def filter_occurrences(table: pd.DataFrame, search: str = "", dit_words: Collect
     if regions:
         keep &= table["dialect_region"].isin(regions)
     if show == SHOW_DIT_DIFFERS:
-        keep &= table["dit_word"] != table["ref_word"]
+        keep &= _words_differ(table["dit_word"], table["ref_word"])
     elif show == SHOW_MODELS_DIFFER:
-        keep &= table["dit_word"] != table["dat_word"]
+        keep &= _words_differ(table["dit_word"], table["dat_word"])
     elif show != SHOW_ALL:
         raise ValueError(f"Unknown show filter: {show}")
     return table[keep]
+
+
+def _words_differ(left: pd.Series, right: pd.Series) -> pd.Series:
+    """True where the two sides have different words. No word on either side is the same, whatever label it got:
+    in a DAT-anchored row a missing DIT word reads "(deleted)" and a missing reference word "(inserted)"."""
+    missing = [DELETION_LABEL, INSERTION_LABEL]
+    return (left != right) & ~(left.isin(missing) & right.isin(missing))
 
 
 def words_by_frequency(table: pd.DataFrame, column: str) -> list[str]:

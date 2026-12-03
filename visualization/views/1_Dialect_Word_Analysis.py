@@ -75,8 +75,8 @@ _URL_STATE_KEY = "_search_in_url"
 
 
 def _search_from_url() -> tuple[SearchSide, str]:
-    """The search side ("DAT" or "Reference", any case) and word in the URL. A missing or unknown side, such as
-    "DIT" from a link made before DIAL-38, falls back to reference search."""
+    """The search side ("DAT" or "Reference", any case) and word in the URL. A missing or unknown side falls back
+    to reference search; "DIT" from a link made before DIAL-38 is cleared from the URL before this is read."""
     value = st.query_params.get(SEARCH_SIDE_KEY, "").casefold()
     side = next((side for side, label in SEARCH_SIDES.items() if value in (side, label.casefold())), "reference")
     return side, st.query_params.get(WORD_KEY, "")
@@ -241,6 +241,16 @@ word_slot = _filters.word_slot()
 # from an Overview table changes both at once, and two bound widgets would leave two browser history entries,
 # so Back would need two clicks. A URL that changed from outside (page load, Back/Forward) wins; otherwise the
 # widgets do and the URL follows below the search box.
+# A link from before DIAL-38 can still say search_by=DIT. Opening its word as a reference word would show a
+# different analysis than the link meant, so drop it from the URL and say why nothing opened.
+if st.query_params.get(SEARCH_SIDE_KEY, "").casefold() == "dit":
+    legacy_word = st.query_params.get(WORD_KEY, "")
+    _write_search_to_url("reference", "")
+    st.session_state["filtered_out_word"] = (
+        "Searching by DIT word was replaced by searching by DAT word"
+        + (f", so **{legacy_word}** from this link was not opened." if legacy_word else ".")
+        + " Pick a reference or DAT word in the sidebar."
+    )
 url_state = _search_from_url()
 if st.session_state.get(_URL_STATE_KEY) != url_state:
     st.session_state[SEARCH_SIDE_KEY], st.session_state[WORD_KEY] = url_state

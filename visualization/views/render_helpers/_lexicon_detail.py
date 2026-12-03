@@ -183,6 +183,14 @@ class WordContext:
         return "dat_dit" if self.is_dat else "ref_dit"
 
 
+def _hypothesis_column_config(model: str) -> dict:
+    """The reference Overview's column config for the table of what `model` ("DIT" or "DAT") wrote, with a
+    readable title for the word column instead of the internal name `hypothesis_word`."""
+    return {**_HYPOTHESIS_TABLE_COLUMN_CONFIG, "hypothesis_word": st.column_config.TextColumn(
+        f"{model} word", help=f"What {model} wrote where the reference has the searched word.",
+    )}
+
+
 def _clamp_region_variants() -> None:
     """Snap the Regions variant count into range, like the ring graph's controls."""
     st.session_state["region_dist_top_n"] = min(30, max(5, st.session_state["region_dist_top_n"]))
@@ -255,13 +263,13 @@ def render_overview(ctx: WordContext) -> None:
         # No arrows: DIT words can't be searched (DIAL-38).
         _word_table(
             _hypothesis_table(dit_rows, ctx, "ref_dit").sort_values("count", ascending=False).reset_index(drop=True),
-            "hypothesis_word", ctx, None, f"overview_dit_table_{ctx.word}", _HYPOTHESIS_TABLE_COLUMN_CONFIG,
+            "hypothesis_word", ctx, None, f"overview_dit_table_{ctx.word}", _hypothesis_column_config("DIT"),
         )
     with col_dat_table:
         st.markdown("**Dialect-Aware-Transcript (DAT, FHNW STT4SG)**")
         _word_table(
             _hypothesis_table(dat_rows, ctx, None).reset_index(drop=True),
-            "hypothesis_word", ctx, "dat", f"overview_dat_table_{ctx.word}", _HYPOTHESIS_TABLE_COLUMN_CONFIG,
+            "hypothesis_word", ctx, "dat", f"overview_dat_table_{ctx.word}", _hypothesis_column_config("DAT"),
         )
     chart_help(
         "What each model wrote wherever the reference has this word, most frequent first. Whisper (DIT) ignores "
