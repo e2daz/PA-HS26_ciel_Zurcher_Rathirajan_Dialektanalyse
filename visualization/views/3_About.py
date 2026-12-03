@@ -41,16 +41,16 @@ DATASETS = pd.DataFrame(
 )
 
 PAGES = [
-    ("pages/1_Dialect_Word_Analysis.py", "Dialect Word Analysis",
+    ("views/1_Dialect_Word_Analysis.py", "Dialect Word Analysis",
      "Look up one word and see what DIT and DAT wrote for it. Search by a Standard German reference word, or by a "
      "word DIT wrote to see which reference words it stood for. The tabs: **Overview** (all variants and how often "
      "they occur), **Levenshtein** (variants arranged by how many letters they differ), **Regions** (which "
      "variant appears in which dialect region) and **Occurrences** (every sentence with audio and word "
      "alignment)."),
-    ("pages/4_Corpus_Explorer.py", "Corpus Explorer",
+    ("views/4_Corpus_Explorer.py", "Corpus Explorer",
      "Free-text search over every sentence of the corpora: the reference and both transcripts. Filter by canton, "
      "gender and age, and open a sentence to hear it and see its alignment."),
-    ("pages/2_Regional_Distance.py", "Regional Distance",
+    ("views/2_Regional_Distance.py", "Regional Distance",
      "Which dialect region is furthest from Standard German. For every region it compares how far DIT and DAT "
      "are from the reference per word; the bigger the gap between the two, the stronger the dialect."),
 ]

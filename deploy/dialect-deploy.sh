@@ -18,6 +18,13 @@ NEW=$(app git -C "$REPO" rev-parse origin/main)
 echo "$(date -Is) deploying ${OLD:0:7} -> ${NEW:0:7}"
 app git -C "$REPO" merge --ff-only -q origin/main
 
+# Python caches are untracked, so a folder whose files were moved or deleted survives the merge as a folder of
+# caches. Streamlit switches to its old multipage mode whenever visualization/pages exists, even with no page in it,
+# and then crashes on a page URL as the first request (DIAL-40). Drop the caches (rebuilt on import) and the folders
+# they leave empty.
+app find "$REPO/visualization" -type d -name __pycache__ -prune -exec rm -rf {} +
+app find "$REPO/visualization" -mindepth 1 -type d -empty -delete
+
 changed() { ! app git -C "$REPO" diff --quiet "$OLD" "$NEW" -- "$1"; }
 
 if changed requirements.txt; then

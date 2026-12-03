@@ -12,7 +12,7 @@ import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pages.render_helpers import _lexicon_detail as detail, _lexicon_overview as overview
+from views.render_helpers import _lexicon_detail as detail, _lexicon_overview as overview
 from _data import (  # noqa: E402
     CloudMode, SearchSide, lexicon_search_index, word_alignments, word_sentence_alignments,
 )

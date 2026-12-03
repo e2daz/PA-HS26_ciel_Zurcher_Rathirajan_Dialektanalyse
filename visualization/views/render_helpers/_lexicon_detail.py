@@ -17,7 +17,7 @@ from _auth import render_audio_gate  # noqa: E402
 from _help import chart_help  # noqa: E402
 from _layout import control_stack  # noqa: E402
 from _data import SearchSide, tfidf_matrix_pairs  # noqa: E402
-from pages.render_helpers import _levenshtein_graph, _occurrences as occurrences  # noqa: E402
+from views.render_helpers import _levenshtein_graph, _occurrences as occurrences  # noqa: E402
 from lexicon_graph import build_levenshtein_ring_graph  # noqa: E402
 from occurrence_table import (  # noqa: E402
     INSERTION_LABEL, SHOW_ALL, SHOW_DIT_DIFFERS, SHOW_MODELS_DIFFER, build_occurrence_table, filter_occurrences,
