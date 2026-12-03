@@ -62,6 +62,8 @@ ANALYSIS_VIEWS = {
 
 WORD_KEY = "selected_word"
 SEARCH_SIDE_KEY = "search_by"
+# The analysis tabs are bound to this URL parameter (bind="query-params").
+TAB_KEY = "analysis_tab"
 SEARCH_SIDES: dict[SearchSide, str] = {"reference": "Reference", "dat": "DAT"}
 # The search box's label and help per side.
 SEARCH_BOX = {
@@ -83,13 +85,23 @@ def _search_from_url() -> tuple[SearchSide, str]:
 
 
 def _write_search_to_url(side: SearchSide, word: str) -> None:
-    """Put the search side and word into the URL in one update, so the browser gets one history entry."""
-    params = {k: v for k, v in st.query_params.to_dict().items() if k not in (SEARCH_SIDE_KEY, WORD_KEY)}
+    """Put the search side and word into the URL in one update, so the browser gets one history entry.
+
+    The tab parameter is bound to the analysis tabs and Streamlit refuses to write it, so it is never passed on.
+    """
+    search = {}
     if side != "reference":  # the default side stays out of the URL
-        params[SEARCH_SIDE_KEY] = SEARCH_SIDES[side]
+        search[SEARCH_SIDE_KEY] = SEARCH_SIDES[side]
     if word:
-        params[WORD_KEY] = word
-    st.query_params.from_dict(params)
+        search[WORD_KEY] = word
+    if all(key in search for key in (SEARCH_SIDE_KEY, WORD_KEY) if key in st.query_params):
+        # Nothing to remove: update only the search keys and leave every other parameter as it is.
+        st.query_params.update(search)
+        return
+    # Removing a key in the same single update takes rebuilding the URL. The tab parameter is left out: the tabs
+    # are closing (no word) or the search changes, and Streamlit drops a closed tab's parameter itself anyway.
+    others = {k: v for k, v in st.query_params.to_dict().items() if k not in (SEARCH_SIDE_KEY, WORD_KEY, TAB_KEY)}
+    st.query_params.from_dict({**others, **search})
 
 
 def _clear_word() -> None:
@@ -222,7 +234,7 @@ def render_analysis(word: str, side: SearchSide, regions: list[str], include_pre
     )
 
     title = f"DAT word: {word}" if side == "dat" else word
-    tabs = st.tabs(list(ANALYSIS_VIEWS), key="analysis_tab", on_change="rerun", bind="query-params")
+    tabs = st.tabs(list(ANALYSIS_VIEWS), key=TAB_KEY, on_change="rerun", bind="query-params")
     for tab, (render_view, descriptions) in zip(tabs, ANALYSIS_VIEWS.values()):
         if tab.open:
             with tab:
