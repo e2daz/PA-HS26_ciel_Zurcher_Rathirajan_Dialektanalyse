@@ -43,7 +43,7 @@ DATASETS = pd.DataFrame(
 PAGES = [
     ("views/1_Dialect_Word_Analysis.py", "Dialect Word Analysis",
      "Look up one word and see what DIT and DAT wrote for it. Search by a Standard German reference word, or by a "
-     "word DIT wrote to see which reference words it stood for. The tabs: **Overview** (all variants and how often "
+     "word DAT wrote to see what Whisper wrote in its place. The tabs: **Overview** (all variants and how often "
      "they occur), **Levenshtein** (variants arranged by how many letters they differ), **Regions** (which "
      "variant appears in which dialect region) and **Occurrences** (every sentence with audio and word "
      "alignment)."),

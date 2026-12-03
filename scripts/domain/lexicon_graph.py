@@ -1,4 +1,4 @@
-"""Data preparation for interactive lexicon graphs around a searched word (reference or DIT word)."""
+"""Data preparation for interactive lexicon graphs around a searched word (reference or DAT word)."""
 
 from collections.abc import Iterable
 from itertools import combinations
@@ -85,9 +85,9 @@ def build_levenshtein_ring_graph(
 ) -> dict[str, Any]:
     """Build a JSON-serializable ring graph from the alignments of a searched word.
 
-    `reference_word` is the word in the centre; the words around it are taken from `variant_column`. For a
-    reference word that is `hypothesis_word` (what DIT wrote for it); for a DIT word it is `reference_word`
-    (which reference words DIT wrote it for). `tfidf_by_hypothesis` is keyed by those variant words.
+    `reference_word` is the word in the centre; the words around it are taken from `variant_column`, by default
+    `hypothesis_word`: what DIT wrote for a searched reference word (REF -> DIT rows) or where DAT has a searched
+    DAT word (DAT -> DIT rows). `tfidf_by_hypothesis` is keyed by those variant words.
     `center_label` and `variant_label` name the centre and the variants in the graph's texts.
 
     Candidates are ranked by `rank_by` ("tfidf", "count" = alignment occurrences,

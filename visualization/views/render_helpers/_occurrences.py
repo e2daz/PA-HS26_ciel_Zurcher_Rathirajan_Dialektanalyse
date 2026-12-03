@@ -132,17 +132,16 @@ def render_sentence_details(row: pd.Series, sentence_rows: pd.DataFrame, word: s
     dit_cols = _alignment_columns(sentence_rows[sentence_rows["model"] == "dialect-ignorant"])
     dat_dit_cols = _alignment_columns(sentence_rows[sentence_rows["model"] == "dat-dit"])
 
-    # A reference word is on the reference row of REF -> DIT and REF -> DAT; a DIT word is on the DIT row of
-    # REF -> DIT and DAT -> DIT.
-    dit_word = word if side == "dit" else None
-    ref_word = None if side == "dit" else word
-    st.markdown(_render_alignment_html(dit_cols, "Hypothesis DIT", searched_word=word,
-                                       searched_row="hyp" if side == "dit" else "ref"),
+    # A reference word is on the reference row of REF -> DIT and REF -> DAT; a DAT word is on the DAT row of
+    # REF -> DAT (its hypothesis) and DAT -> DIT (its source).
+    is_dat = side == "dat"
+    st.markdown(_render_alignment_html(dit_cols, "Hypothesis DIT", searched_word=None if is_dat else word),
                 unsafe_allow_html=True)
-    st.markdown(_render_alignment_html(dat_cols, "Hypothesis DAT", searched_word=ref_word),
+    st.markdown(_render_alignment_html(dat_cols, "Hypothesis DAT", searched_word=word,
+                                       searched_row="hyp" if is_dat else "ref"),
                 unsafe_allow_html=True)
-    st.markdown(_render_alignment_html(dat_dit_cols, "Hypothesis DIT",
-                                       searched_word=dit_word, ref_label="Hypothesis DAT", searched_row="hyp"),
+    st.markdown(_render_alignment_html(dat_dit_cols, "Hypothesis DIT", searched_word=word if is_dat else None,
+                                       ref_label="Hypothesis DAT"),
                 unsafe_allow_html=True)
     chart_help(
         "Word-by-word alignment of the sentence: the reference against each transcript, then DAT against DIT. "
