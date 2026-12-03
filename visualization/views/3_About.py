@@ -93,8 +93,8 @@ is what Whisper heard. So *oben* shows up in the tool as a dialect variant of *A
 
 # --- Datasets ---
 st.header("Datasets")
-st.markdown("Two Swiss German speech corpora feed the analysis. Use **Dataset** in the sidebar to switch "
-            "between them or combine both.")
+st.markdown("Two Swiss German speech corpora feed the analysis. On the analysis pages, use **Dataset** in the "
+            "sidebar to switch between them or combine both.")
 st.table(DATASETS)
 st.caption(
     "Counts after the usability filter below. Regional Distance uses the balanced subset of STT4SG-350, so every "
@@ -109,7 +109,8 @@ transcribable, clips spoken at an unrealistic speed (words per second) and, in S
 itself marks as invalid. Clips where a transcription failed are dropped too. This removes about 250 clips from
 STT4SG-350 and about 6,700 from SDS-200.
 
-**Preterite sentences** are hidden by default (toggle *Include Preterite sentences* in the sidebar). Swiss German
+**Preterite sentences** are hidden by default (toggle *Include Preterite sentences* in the sidebar of the
+analysis pages). Swiss German
 has no simple past: where the reference reads *"Er war krank"*, a speaker says *"Er isch chrank gsi"* (he has
 been ill). The speaker then says a different sentence than the reference, and the resulting differences come
 from grammar, not from dialect vocabulary or pronunciation. About a third of all sentences are in the preterite.
@@ -122,8 +123,9 @@ st.markdown(
     "The corpora group speakers into seven regions: **Basel**, **Bern**, **Graubünden**, **Innerschweiz**, "
     "**Ostschweiz**, **Wallis** and **Zürich**. The colours are the same as in the charts of the app."
 )
-theme = "dark" if st.context.theme.type == "dark" else "light"
-st.image(str(REGION_MAPS / f"dialect_regions_{theme}.png"), width=820)
+# One image for both themes: st.context.theme can be wrong on first load and after a theme switch, so the map
+# is drawn to read on either background (see experiments/regions/export_region_map.py).
+st.image(str(REGION_MAPS / "dialect_regions.png"), width=820)
 st.caption(
     "Aargau is hatched because its speakers belong to different regions depending on where they live. The grey "
     "cantons (Geneva, Vaud, Neuchâtel, Jura and Ticino) are French- or Italian-speaking and not part of the corpora."
