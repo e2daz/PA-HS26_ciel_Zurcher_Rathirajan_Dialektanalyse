@@ -1,8 +1,9 @@
 """Export the dialect region map for the About page (DIAL-37).
 
 The same map as regions.ipynb, drawn in the app's region colours (`REGION_COLORS`) so a region looks the same on the
-map as in the charts. Saved as two transparent PNGs under visualization/assets, one per app theme. The app only
-shows these images: the canton borders (swissBOUNDARIES3D, ~70 MB) are too large to load at run time.
+map as in the charts. Saved as one transparent PNG under visualization/assets that reads on the light and the dark
+app theme alike: the borders are mid grey and the legend sits in its own light box. The app only shows this image:
+the canton borders (swissBOUNDARIES3D, ~70 MB) are too large to load at run time.
 
 Run from the repository root: python experiments/regions/export_region_map.py
 """
@@ -18,9 +19,13 @@ sys.path.insert(0, str(ROOT / "visualization"))
 from _data import REGION_COLORS, REGIONS  # noqa: E402
 
 GPKG = Path(__file__).resolve().parent / "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg"
-OUTPUT_DIR = ROOT / "visualization" / "assets"
-# Legend text colour per app theme; the PNGs are transparent, so the page background shows through.
-THEMES = {"light": "#31333f", "dark": "#fafafa"}
+OUTPUT = ROOT / "visualization" / "assets" / "dialect_regions.png"
+# The PNG is transparent, so the page background shows through. Mid-grey borders stay visible on white and on the
+# dark theme's #0e1117; black would vanish on dark, white on light.
+EDGE_COLOR = "#6b6b6b"
+# The legend has its own opaque box, so its text colour does not depend on the page background.
+LEGEND_TEXT_COLOR = "#31333f"
+LEGEND_BACKGROUND = "#ffffff"
 MIXED = "Multiple subregions"
 
 REGION_OF_CANTON = {
@@ -46,32 +51,37 @@ def main() -> None:
     unmapped = sorted(set(cantons["name"]) - set(REGION_OF_CANTON))
     if unmapped:
         raise SystemExit(f"Cantons without a region: {unmapped}")
+    # A region without a canton (e.g. renamed in _data.REGIONS only) would get a legend entry but no area.
+    empty = [r for r in [*REGIONS, MIXED] if r not in set(REGION_OF_CANTON.values())]
+    if empty:
+        raise SystemExit(f"Regions without a canton: {empty}")
     cantons["region"] = cantons["name"].map(REGION_OF_CANTON)
 
-    for theme, text_color in THEMES.items():
-        _draw(cantons, OUTPUT_DIR / f"dialect_regions_{theme}.png", text_color)
+    _draw(cantons, OUTPUT)
 
 
-def _draw(cantons, output: Path, text_color: str) -> None:
-    """One map with a transparent background; only the legend text differs between the light and dark theme."""
+def _draw(cantons, output: Path) -> None:
+    """The map on a transparent background, readable on the light and the dark app theme."""
     fig, ax = plt.subplots(figsize=(10, 6))
     cantons[cantons["region"].isna()].plot(ax=ax, color=OTHER_COLOR, edgecolor="none")
     for region in REGIONS:
         cantons[cantons["region"] == region].dissolve().plot(ax=ax, color=REGION_COLORS[region], edgecolor="none")
     # Aargau is hatched so it reads as "split between regions" rather than as one more grey.
-    cantons[cantons["region"] == MIXED].dissolve().plot(ax=ax, facecolor=MIXED_COLOR, edgecolor="black",
+    cantons[cantons["region"] == MIXED].dissolve().plot(ax=ax, facecolor=MIXED_COLOR, edgecolor=EDGE_COLOR,
                                                         linewidth=0.3, hatch="///")
-    cantons.plot(ax=ax, facecolor="none", edgecolor="black", linewidth=0.3)
+    cantons.plot(ax=ax, facecolor="none", edgecolor=EDGE_COLOR, linewidth=0.3)
     for region in [*REGIONS, MIXED]:
-        cantons[cantons["region"] == region].dissolve().plot(ax=ax, facecolor="none", edgecolor="black",
+        cantons[cantons["region"] == region].dissolve().plot(ax=ax, facecolor="none", edgecolor=EDGE_COLOR,
                                                              linewidth=1.0)
 
-    handles = [mpatches.Patch(facecolor=REGION_COLORS[r], edgecolor="black", label=r) for r in REGIONS]
-    handles.append(mpatches.Patch(facecolor=MIXED_COLOR, edgecolor="black", hatch="///", label="Aargau (split)"))
-    handles.append(mpatches.Patch(facecolor=OTHER_COLOR, edgecolor="black", label="Not in the corpora"))
+    handles = [mpatches.Patch(facecolor=REGION_COLORS[r], edgecolor=EDGE_COLOR, label=r) for r in REGIONS]
+    handles.append(mpatches.Patch(facecolor=MIXED_COLOR, edgecolor=EDGE_COLOR, hatch="///", label="Aargau (split)"))
+    handles.append(mpatches.Patch(facecolor=OTHER_COLOR, edgecolor=EDGE_COLOR, label="Not in the corpora"))
     # Beside the map, so it covers no canton.
-    ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=10, title="Dialect region",
-              title_fontsize=11, frameon=False, labelcolor=text_color).get_title().set_color(text_color)
+    legend = ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.0, 0.5), fontsize=10,
+                       title="Dialect region", title_fontsize=11, labelcolor=LEGEND_TEXT_COLOR,
+                       frameon=True, facecolor=LEGEND_BACKGROUND, edgecolor="#d6d6d6", framealpha=1.0)
+    legend.get_title().set_color(LEGEND_TEXT_COLOR)
     ax.set_axis_off()
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, bbox_inches="tight", dpi=150, transparent=True)
