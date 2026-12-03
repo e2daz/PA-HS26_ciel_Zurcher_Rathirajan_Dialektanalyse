@@ -76,9 +76,12 @@ A root cron job checks `origin/main` every minute. When there are new commits it
 
 1. Fast-forwards the checkout as `dialectanalysis` (`git merge --ff-only`). If someone edited files directly on the server
    and the history has diverged, it stops instead of creating a merge commit.
-2. Runs `uv pip install -r requirements.txt`, but only if `requirements.txt` changed.
-3. Copies `deploy/streamlit.service` to systemd and runs `daemon-reload`, but only if the unit changed.
-4. Restarts `streamlit` and checks that it is active again. If it isn't, it writes the last journal lines to the log.
+2. Deletes the `__pycache__` folders under `visualization/` and the folders that are empty afterwards. A folder whose
+   files were moved away would otherwise survive as a folder of caches, and a leftover `visualization/pages` makes
+   Streamlit run page URLs without `Home.py` (DIAL-40).
+3. Runs `uv pip install -r requirements.txt`, but only if `requirements.txt` changed.
+4. Copies `deploy/streamlit.service` to systemd and runs `daemon-reload`, but only if the unit changed.
+5. Restarts `streamlit` and checks that it is active again. If it isn't, it writes the last journal lines to the log.
 
 The untracked parts (audio, `.venv`, `.streamlit/secrets.toml`) aren't touched.
 
