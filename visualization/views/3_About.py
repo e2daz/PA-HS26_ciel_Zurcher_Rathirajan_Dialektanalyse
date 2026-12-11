@@ -85,8 +85,8 @@ Every clip is transcribed twice into Standard German:
 Both transcripts are aligned word by word with the reference sentence the speaker read out. If DAT matches the
 reference but DIT wrote something else, that difference is most likely caused by the dialect.
 
-An example from Basel: the reference says *"Am **Abend** wurde die Polizistin …"*. DAT writes *Abend*, but DIT
-writes *"Am **oben** wurde die Polizistin …"*. Basel German says something close to *Oobe* for *Abend*, and that
+An example from Basel: the reference says *"Am **Abend** ist die Polizistin …"*. DAT writes *Abend*, but DIT
+writes *"Am **oben** ist die Polizistin …"*. Basel German says something close to *Oobe* for *Abend*, and that
 is what Whisper heard. So *oben* shows up in the tool as a dialect variant of *Abend*, and almost only in Basel.
 """
 )
