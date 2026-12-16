@@ -14,14 +14,15 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from views.render_helpers import _lexicon_detail as detail, _lexicon_overview as overview
 from _data import (  # noqa: E402
-    CloudMode, SearchSide, lexicon_search_index, word_alignments, word_sentence_alignments,
+    SearchSide, lexicon_search_index, word_alignments, word_sentence_alignments,
 )
 import _filters  # noqa: E402
 from _filters import render_region_filter, shared_filters  # noqa: E402
 from _layout import control_row, sidebar_counts, tab_header  # noqa: E402
 
-# Reference words offered as one-click examples, grouped by the kind of variation they show
-# (DIAL-25). Checked against the DIT alignments of both corpora.
+# Words offered as one-click examples in both searches, grouped by the kind of variation they show (DIAL-25).
+# Checked against the REF -> DIT and DAT -> DIT alignments of both corpora: DAT writes Standard German, so every
+# example is also a DAT word with nearly the same DIT variants.
 EXAMPLE_WORDS = {
     # Lexical: the dialect uses a different word with the same meaning, which Whisper transcribes
     # literally (krankenhaus -> spital, sprechen -> reden, deshalb -> darum, zuvor -> vorher).
@@ -71,6 +72,12 @@ SEARCH_BOX = {
     "dat": ("DAT word", "Type a word the FHNW model (DAT) wrote to see which words Whisper (DIT) wrote there."),
 }
 
+# For the caption of the start page: what a searched word is called, and what choosing one shows.
+WORD_NAMES = {"reference": "reference word", "dat": "DAT word"}
+START_PAGE_GOAL = {
+    "reference": "what Whisper (DIT) and the FHNW model (DAT) wrote for it",
+    "dat": "what Whisper (DIT) wrote where the FHNW model (DAT) wrote it",
+}
 
 # The (search side, word) last written to the URL, to tell a URL changed by Back/Forward from one the page wrote.
 _URL_STATE_KEY = "_search_in_url"
@@ -132,21 +139,16 @@ def _select_example_word() -> None:
     st.session_state["example_word_pill"] = None
 
 
-def _open_clicked_pair(known_words: pd.Index, mode: CloudMode, dataset: str, regions: tuple[str, ...],
-                       include_preterite: bool) -> None:
-    """Open the left word of the clicked 'word → DIT word' pair: a reference word in reference search, or for a
-    DAT → DIT pair the DAT word in DAT search (DIAL-38)."""
+def _open_clicked_pair(side: SearchSide, dataset: str, regions: tuple[str, ...], include_preterite: bool) -> None:
+    """Open the left word of the clicked 'word → DIT word' pair, which is a word of the current search side."""
     word = st.session_state[overview.WORD_CLOUD_KEY]["chart_event"]["name"].split(" → ", 1)[0]
-    if mode == "dat_dit":
-        _open_word(word, "dat", dataset, regions, include_preterite)
-    elif word in known_words:
-        st.session_state[WORD_KEY] = word
-    else:
-        st.session_state["cloud_note"] = word
+    _open_word(word, side, dataset, regions, include_preterite)
 
 
-def render_example_words(ref_counts: pd.Series) -> None:
-    """Example-type choice and the example chips it offers, plus the user's own additions."""
+def render_example_words(word_counts: pd.Series, side: SearchSide) -> None:
+    """Example-type choice and the example chips it offers, plus the user's own additions (kept per search side,
+    since a word of one side may not exist on the other)."""
+    custom_words_key = f"custom_example_words_{side}"
     st.subheader("Example words")
     # Let the user pick which kind of variation the example words should illustrate (DIAL-25).
     col_type, *_ = control_row()
@@ -163,8 +165,8 @@ def render_example_words(ref_counts: pd.Series) -> None:
 
     # Only offer words the current dataset/region/preterite filter can show; the search box rejects others.
     example_words = [
-        w for w in dict.fromkeys(EXAMPLE_WORDS[example_type] + st.session_state.get("custom_example_words", []))
-        if w in ref_counts.index
+        w for w in dict.fromkeys(EXAMPLE_WORDS[example_type] + st.session_state.get(custom_words_key, []))
+        if w in word_counts.index
     ]
     col_examples, col_add = st.columns([5, 1], vertical_alignment="bottom")
     with col_examples:
@@ -174,49 +176,34 @@ def render_example_words(ref_counts: pd.Series) -> None:
             key="example_word_pill",
             on_change=_select_example_word,
             wrap=True,
-            help="Predefined reference words for the selected example type. Add your own with the button on the right.",
+            help="Predefined words for the selected example type. Add your own with the button on the right.",
         )
     with col_add:
-        with st.popover("+ Add word", help="Add your own reference words to the example list."):
+        with st.popover("+ Add word", help="Add your own words to the example list."):
             st.multiselect(
                 "Your example words",
-                options=ref_counts.index.tolist(),
-                key="custom_example_words",
+                options=word_counts.index.tolist(),
+                key=custom_words_key,
                 persist_state="session",
-                placeholder="Add a reference word...",
+                placeholder=f"Add a {WORD_NAMES[side]}...",
                 help="Kept for this browser session only.",
             )
 
 
-def render_word_cloud(word_counts: pd.Series, regions: list[str], include_preterite: bool, dataset: str,
-                      side: SearchSide) -> None:
-    """Word cloud of regionally distinctive pairs, as a way to discover interesting words. In DAT search the pairs
-    are always DAT → DIT, so a click opens a DAT word (DIAL-38)."""
+def render_word_cloud(regions: list[str], include_preterite: bool, dataset: str, side: SearchSide) -> None:
+    """Word cloud of regionally distinctive pairs, as a way to discover interesting words. The search side sets the
+    pairs, Reference → DIT or DAT → DIT, so a click always opens a word of the side being searched."""
     st.subheader("Regionally typical word pairs")
-    if side == "dat":
-        mode: CloudMode = "dat_dit"
-    else:
-        col_mode, *_ = control_row()
-        mode_label = col_mode.radio(
-            "Compare",
-            options=["Reference → DIT", "DAT → DIT"],
-            horizontal=True,
-            key="cloud_mode",
-            persist_state="session",
-            help="Which two transcripts form the pairs: the reference against Whisper (DIT), or the FHNW model "
-                 "(DAT) against DIT. Clicking a DAT → DIT pair opens the DAT word in DAT search.",
-        )
-        mode = "ref_dit" if mode_label.startswith("Reference") else "dat_dit"
-
+    mode = overview.CLOUD_MODES[side]
     table = overview.compute_top_table(regions, include_preterite, mode, dataset)
 
     if table.empty:
         st.warning("No regionally distinctive pairs in the selected regions.")
         return
 
-    overview.render_word_cloud(table, on_click=lambda: _open_clicked_pair(word_counts.index, mode, dataset,
-                                                                          tuple(regions), include_preterite))
-    overview.render_caption(mode, can_switch=side != "dat")
+    overview.render_word_cloud(table, on_click=lambda: _open_clicked_pair(side, dataset, tuple(regions),
+                                                                          include_preterite))
+    overview.render_caption(mode)
     overview.render_top_candidates_expander(table, mode)
 
 
@@ -321,14 +308,10 @@ if analysis_open:
     render_analysis(selected_word, search_side, selected_regions, include_preterite, dataset)
 else:
     st.title("Dialect Word Analysis")
-    if search_side == "dat":
-        st.caption("Pick a DAT word in the sidebar or click a pair in the word cloud to see what Whisper (DIT) wrote "
-                   "where the FHNW model (DAT) wrote it.")
-    else:
-        st.caption("Pick a word in the sidebar, click an example word or click a pair in the word cloud to "
-                   "analyse it.")
-        # The example words are reference words, so they are only offered in reference search.
-        render_example_words(word_counts)
+    # The same start page for both searches; only the words and pairs on it follow the search side.
+    st.caption(f"Pick a {WORD_NAMES[search_side]} in the sidebar, click an example word or click a pair in the "
+               f"word cloud to see {START_PAGE_GOAL[search_side]}.")
+    render_example_words(word_counts, search_side)
 
     if search_side == "dat":
         sidebar_counts(dat_words=len(word_counts), alignments=n_alignments, sentences=n_sentences)
@@ -338,12 +321,9 @@ else:
     filtered_out = st.session_state.pop("filtered_out_word", None)
     if filtered_out:
         st.info(filtered_out)
-    # Set by `_open_word` when a clicked DAT → DIT pair has no data as a DAT word.
+    # Set by `_open_word` when a clicked pair has no data with the current filters.
     open_note = st.session_state.pop("open_note", None)
     if open_note:
         st.info(open_note)
-    cloud_note = st.session_state.pop("cloud_note", None)
-    if cloud_note:
-        st.info(f"**{cloud_note}** has no data as a reference word with the current filters.")
 
-    render_word_cloud(word_counts, selected_regions, include_preterite, dataset, search_side)
+    render_word_cloud(selected_regions, include_preterite, dataset, search_side)

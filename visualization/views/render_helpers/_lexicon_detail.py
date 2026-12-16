@@ -295,18 +295,18 @@ def _render_dat_overview(ctx: WordContext) -> None:
     col_sentences.metric("Sentences", f"{dit_rows['path'].nunique():,}")
     col_dit.metric("DIT variants", f"{distinct_other(dit_rows['hypothesis_word']):,}",
                    help="Different words DIT wrote where DAT has this word, excluding the word itself.")
-    col_ref.metric("Reference words", f"{distinct_other(ref_rows['reference_word']):,}",
+    col_ref.metric("Reference variants", f"{distinct_other(ref_rows['reference_word']):,}",
                    help="Different reference words DAT wrote it for, excluding the word itself and insertions.")
 
     col_dit_table, col_ref_table = st.columns(2)
     with col_dit_table:
-        st.markdown("**DIT words aligned to it (DAT → DIT)**")
+        st.markdown("**Dialect-Ignorant-Transcript (DIT, Whisper-large-v2)**")
         _word_table(
             _hypothesis_table(dit_rows, ctx, "dat_dit").sort_values("count", ascending=False).reset_index(drop=True),
             "hypothesis_word", ctx, None, f"overview_dit_table_dat_{ctx.word}", _DAT_VARIANT_TABLE_COLUMN_CONFIG,
         )
     with col_ref_table:
-        st.markdown("**Reference words DAT wrote it for (REF → DAT)**")
+        st.markdown("**Reference (Standard German sentence)**")
         _word_table(_reference_table(ref_rows), "reference_word", ctx, "reference",
                     f"overview_ref_table_dat_{ctx.word}", _DAT_REFERENCE_TABLE_COLUMN_CONFIG)
     chart_help(
