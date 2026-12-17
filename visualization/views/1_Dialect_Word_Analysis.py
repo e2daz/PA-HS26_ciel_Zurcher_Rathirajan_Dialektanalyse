@@ -12,17 +12,18 @@ import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pages.render_helpers import _lexicon_detail as detail, _lexicon_overview as overview
+from views.render_helpers import _lexicon_detail as detail, _lexicon_overview as overview
 from _data import (  # noqa: E402
-    CloudMode, SearchSide, lexicon_search_index, word_alignments, word_sentence_alignments,
+    SearchSide, lexicon_search_index, word_alignments, word_sentence_alignments,
 )
 import _filters  # noqa: E402
 from _filters import render_region_filter, shared_filters  # noqa: E402
 from _layout import control_row, sidebar_counts, tab_header  # noqa: E402
 from i18n import all_translations, localized, number, t  # noqa: E402
 
-# Reference words offered as one-click examples, grouped by the kind of variation they show
-# (DIAL-25). Checked against the DIT alignments of both corpora.
+# Words offered as one-click examples in both searches, grouped by the kind of variation they show (DIAL-25).
+# Checked against the REF -> DIT and DAT -> DIT alignments of both corpora: DAT writes Standard German, so every
+# example is also a DAT word with nearly the same DIT variants.
 EXAMPLE_WORDS = {
     # Lexical: the dialect uses a different word with the same meaning, which Whisper transcribes
     # literally (krankenhaus -> spital, sprechen -> reden, deshalb -> darum, zuvor -> vorher).
@@ -47,12 +48,15 @@ ANALYSIS_VIEWS = {
     "regions": detail.render_regional_distribution,
     "occurrences": detail.render_occurrences,
 }
-TAB_KEY = "analysis_tab"
 
 WORD_KEY = "selected_word"
 SEARCH_SIDE_KEY = "search_by"
-# How the search side is written in the URL; the same in every language, so shared links keep working.
-SEARCH_SIDES: dict[SearchSide, str] = {"reference": "Reference", "dit": "DIT"}
+# The analysis tabs are bound to this URL parameter (bind="query-params").
+TAB_KEY = "analysis_tab"
+# How the search side is written in the URL; the same in every language, so shared links keep working. The labels
+# in the app are `search.side_<side>`, the search box is `search.box_<side>`, and the start page's texts
+# `search.word_<side>` and `search.goal_<side>`.
+SEARCH_SIDES: dict[SearchSide, str] = {"reference": "Reference", "dat": "DAT"}
 
 
 def _side_label(side: SearchSide) -> str:
@@ -64,20 +68,31 @@ _URL_STATE_KEY = "_search_in_url"
 
 
 def _search_from_url() -> tuple[SearchSide, str]:
-    """The search side ("DIT" or "Reference", any case; reference if missing or unknown) and word in the URL."""
+    """The search side ("DAT" or "Reference", any case) and word in the URL. A missing or unknown side falls back
+    to reference search; "DIT" from a link made before DIAL-38 is cleared from the URL before this is read."""
     value = st.query_params.get(SEARCH_SIDE_KEY, "").casefold()
     side = next((side for side, label in SEARCH_SIDES.items() if value in (side, label.casefold())), "reference")
     return side, st.query_params.get(WORD_KEY, "")
 
 
 def _write_search_to_url(side: SearchSide, word: str) -> None:
-    """Put the search side and word into the URL in one update, so the browser gets one history entry."""
-    params = {k: v for k, v in st.query_params.to_dict().items() if k not in (SEARCH_SIDE_KEY, WORD_KEY)}
+    """Put the search side and word into the URL in one update, so the browser gets one history entry.
+
+    The tab parameter is bound to the analysis tabs and Streamlit refuses to write it, so it is never passed on.
+    """
+    search = {}
     if side != "reference":  # the default side stays out of the URL
-        params[SEARCH_SIDE_KEY] = SEARCH_SIDES[side]
+        search[SEARCH_SIDE_KEY] = SEARCH_SIDES[side]
     if word:
-        params[WORD_KEY] = word
-    st.query_params.from_dict(params)
+        search[WORD_KEY] = word
+    if all(key in search for key in (SEARCH_SIDE_KEY, WORD_KEY) if key in st.query_params):
+        # Nothing to remove: update only the search keys and leave every other parameter as it is.
+        st.query_params.update(search)
+        return
+    # Removing a key in the same single update takes rebuilding the URL. The tab parameter is left out: the tabs
+    # are closing (no word) or the search changes, and Streamlit drops a closed tab's parameter itself anyway.
+    others = {k: v for k, v in st.query_params.to_dict().items() if k not in (SEARCH_SIDE_KEY, WORD_KEY, TAB_KEY)}
+    st.query_params.from_dict({**others, **search})
 
 
 def _clear_word() -> None:
@@ -108,19 +123,16 @@ def _select_example_word() -> None:
     st.session_state["example_word_pill"] = None
 
 
-def _open_clicked_pair(known_words: pd.Index, side: SearchSide) -> None:
-    """Open a word of the clicked 'word → DIT word' pair: the left one if it is a reference word, or in DIT
-    search the DIT word on the right."""
-    left, right = st.session_state[overview.WORD_CLOUD_KEY]["chart_event"]["name"].split(" → ", 1)
-    word = right if side == "dit" else left
-    if word in known_words:
-        st.session_state[WORD_KEY] = word
-    else:
-        st.session_state["cloud_note"] = word
+def _open_clicked_pair(side: SearchSide, dataset: str, regions: tuple[str, ...], include_preterite: bool) -> None:
+    """Open the left word of the clicked 'word → DIT word' pair, which is a word of the current search side."""
+    word = st.session_state[overview.WORD_CLOUD_KEY]["chart_event"]["name"].split(" → ", 1)[0]
+    _open_word(word, side, dataset, regions, include_preterite)
 
 
-def render_example_words(ref_counts: pd.Series) -> None:
-    """Example-type choice and the example chips it offers, plus the user's own additions."""
+def render_example_words(word_counts: pd.Series, side: SearchSide) -> None:
+    """Example-type choice and the example chips it offers, plus the user's own additions (kept per search side,
+    since a word of one side may not exist on the other)."""
+    custom_words_key = f"custom_example_words_{side}"
     st.subheader(t("examples.title"))
     # Let the user pick which kind of variation the example words should illustrate (DIAL-25).
     col_type, *_ = control_row()
@@ -136,8 +148,8 @@ def render_example_words(ref_counts: pd.Series) -> None:
 
     # Only offer words the current dataset/region/preterite filter can show; the search box rejects others.
     example_words = [
-        w for w in dict.fromkeys(EXAMPLE_WORDS[example_type] + st.session_state.get("custom_example_words", []))
-        if w in ref_counts.index
+        w for w in dict.fromkeys(EXAMPLE_WORDS[example_type] + st.session_state.get(custom_words_key, []))
+        if w in word_counts.index
     ]
     col_examples, col_add = st.columns([5, 1], vertical_alignment="bottom")
     with col_examples:
@@ -153,42 +165,33 @@ def render_example_words(ref_counts: pd.Series) -> None:
         with st.popover(t("examples.add"), help=t("examples.add_help")):
             st.multiselect(
                 t("examples.yours"),
-                options=ref_counts.index.tolist(),
-                key="custom_example_words",
+                options=word_counts.index.tolist(),
+                key=custom_words_key,
                 persist_state="session",
-                placeholder=t("examples.yours_placeholder"),
+                placeholder=t("examples.yours_placeholder", word=t(f"search.word_{side}")),
                 help=t("examples.yours_help"),
             )
 
 
-def render_word_cloud(word_counts: pd.Series, regions: list[str], include_preterite: bool, dataset: str,
-                      side: SearchSide) -> None:
-    """Word cloud of regionally distinctive pairs, as a way to discover interesting words."""
+def render_word_cloud(regions: list[str], include_preterite: bool, dataset: str, side: SearchSide) -> None:
+    """Word cloud of regionally distinctive pairs, as a way to discover interesting words. The search side sets the
+    pairs, Reference → DIT or DAT → DIT, so a click always opens a word of the side being searched."""
     st.subheader(t("cloud.title"))
-    col_mode, *_ = control_row()
-    mode: CloudMode = col_mode.radio(
-        t("cloud.compare"),
-        options=["ref_dit", "dat_dit"],
-        format_func=lambda option: t(f"cloud.compare_{option}"),
-        horizontal=True,
-        key=localized("cloud_mode"),
-        persist_state="session",
-        help=t("cloud.compare_help"),
-    )
-
+    mode = overview.CLOUD_MODES[side]
     table = overview.compute_top_table(regions, include_preterite, mode, dataset)
 
     if table.empty:
         st.warning(t("cloud.empty"))
         return
 
-    overview.render_word_cloud(table, on_click=lambda: _open_clicked_pair(word_counts.index, side))
+    overview.render_word_cloud(table, on_click=lambda: _open_clicked_pair(side, dataset, tuple(regions),
+                                                                          include_preterite))
     overview.render_caption(mode)
     overview.render_top_candidates_expander(table, mode)
 
 
 def render_analysis(word: str, side: SearchSide, regions: list[str], include_preterite: bool, dataset: str) -> None:
-    """Analysis tabs for one reference or DIT word; only the open tab does any work."""
+    """Analysis tabs for one reference or DAT word; only the open tab does any work."""
     open_note = st.session_state.pop("open_note", None)
     if open_note:
         st.toast(open_note)
@@ -200,7 +203,7 @@ def render_analysis(word: str, side: SearchSide, regions: list[str], include_pre
         open_word=lambda w, s: _open_word(w, s, dataset, tuple(regions), include_preterite),
     )
 
-    title = t("search.dit_title", word=word) if side == "dit" else word
+    title = t("search.dat_title", word=word) if side == "dat" else word
     labels = {key: t(f"tabs.{key}") for key in ANALYSIS_VIEWS}
     _keep_open_tab(labels)
     tabs = st.tabs(list(labels.values()), key=TAB_KEY, on_change="rerun", bind="query-params")
@@ -232,6 +235,14 @@ word_slot = _filters.word_slot()
 # from an Overview table changes both at once, and two bound widgets would leave two browser history entries,
 # so Back would need two clicks. A URL that changed from outside (page load, Back/Forward) wins; otherwise the
 # widgets do and the URL follows below the search box.
+# A link from before DIAL-38 can still say search_by=DIT. Opening its word as a reference word would show a
+# different analysis than the link meant, so drop it from the URL and say why nothing opened.
+if st.query_params.get(SEARCH_SIDE_KEY, "").casefold() == "dit":
+    legacy_word = st.query_params.get(WORD_KEY, "")
+    _write_search_to_url("reference", "")
+    st.session_state["filtered_out_word"] = (
+        t("notes.legacy_dit_link_word", word=legacy_word) if legacy_word else t("notes.legacy_dit_link")
+    )
 url_state = _search_from_url()
 if st.session_state.get(_URL_STATE_KEY) != url_state:
     st.session_state[SEARCH_SIDE_KEY], st.session_state[WORD_KEY] = url_state
@@ -287,23 +298,19 @@ if analysis_open:
     render_analysis(selected_word, search_side, selected_regions, include_preterite, dataset)
 else:
     st.title(t("nav.word_analysis"))
-    if search_side == "dit":
-        st.caption(t("search.start_dit"))
-    else:
-        st.caption(t("search.start_reference"))
-        # The example words are reference words, so they are only offered in reference search.
-        render_example_words(word_counts)
+    # The same start page for both searches; only the words and pairs on it follow the search side.
+    st.caption(t("search.start", word=t(f"search.word_{search_side}"), goal=t(f"search.goal_{search_side}")))
+    render_example_words(word_counts, search_side)
 
-    n_words = number(len(word_counts))
-    sidebar_counts(t("counts.dit_words", n=n_words) if search_side == "dit" else t("counts.reference_words", n=n_words),
+    sidebar_counts(t(f"counts.{search_side}_words", n=number(len(word_counts))),
                    t("counts.alignments", n=number(n_alignments)), t("counts.sentences", n=number(n_sentences)))
 
     filtered_out = st.session_state.pop("filtered_out_word", None)
     if filtered_out:
         st.info(filtered_out)
-    cloud_note = st.session_state.pop("cloud_note", None)
-    if cloud_note:
-        st.info(t("notes.cloud_no_dit", word=cloud_note) if search_side == "dit"
-                else t("notes.cloud_dat_word", word=cloud_note))
+    # Set by `_open_word` when a clicked pair has no data with the current filters.
+    open_note = st.session_state.pop("open_note", None)
+    if open_note:
+        st.info(open_note)
 
-    render_word_cloud(word_counts, selected_regions, include_preterite, dataset, search_side)
+    render_word_cloud(selected_regions, include_preterite, dataset, search_side)

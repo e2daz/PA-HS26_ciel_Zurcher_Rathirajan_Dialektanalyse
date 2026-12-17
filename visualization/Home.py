@@ -30,11 +30,15 @@ st.markdown(f"""<style>
 }}
 </style>""", unsafe_allow_html=True)
 
-about = st.Page("pages/3_About.py", title=t("nav.about"))
+# The page files live in views/, not pages/: Streamlit treats a pages/ folder next to the entry script as old-style
+# pages. If the first request after a server start was a page URL such as /Corpus_Explorer, it then ran that file
+# without this script, so the shared filters were missing and the page crashed (DIAL-40).
+about = st.Page("views/3_About.py", title=t("nav.about"))
 # The pages are listed above the filters in the sidebar, so the top of the page is free for the analysis tabs.
 page = st.navigation([
-    st.Page("pages/1_Dialect_Word_Analysis.py", title=t("nav.word_analysis"), default=True),
-    st.Page("pages/2_Regional_Distance.py", title=t("nav.regional_distance")),
+    st.Page("views/1_Dialect_Word_Analysis.py", title=t("nav.word_analysis"), default=True),
+    st.Page("views/4_Corpus_Explorer.py", title=t("nav.corpus_explorer")),
+    st.Page("views/2_Regional_Distance.py", title=t("nav.regional_distance")),
     about,
 ], position="sidebar")
 

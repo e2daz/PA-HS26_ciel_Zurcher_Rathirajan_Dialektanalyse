@@ -7,13 +7,16 @@ import pandas as pd
 import streamlit as st
 from streamlit_echarts import JsCode, st_echarts
 
-from _data import REGION_COLORS, CloudMode, pair_region_counts, tfidf_matrix_pairs
+from _data import REGION_COLORS, CloudMode, SearchSide, pair_region_counts, tfidf_matrix_pairs
 from _help import chart_help
 from i18n import t
 
 _TABLE_COLUMNS = ["pair", "TF-IDF", "peak region", "count"]
 _TOP_N = 200
 WORD_CLOUD_KEY = "word_cloud"
+
+# The pairs the word cloud shows for each search side.
+CLOUD_MODES: dict[SearchSide, CloudMode] = {"reference": "ref_dit", "dat": "dat_dit"}
 
 _MODE_PAIR_LABEL: dict[CloudMode, str] = {
     "ref_dit": "(ref, DIT-hyp)",
@@ -24,7 +27,8 @@ _MODE_PAIR_LABEL: dict[CloudMode, str] = {
 def render_caption(mode: CloudMode = "ref_dit") -> None:
     """Help text under the word cloud."""
     pair = t("cloud.pair_ref_dit") if mode == "ref_dit" else t("cloud.pair_dat_dit")
-    chart_help(t("cloud.shows", pair=pair), t("cloud.use"))
+    opens = t("cloud.opens_reference") if mode == "ref_dit" else t("cloud.opens_dat")
+    chart_help(t("cloud.shows", pair=pair), t("cloud.use", opens=opens))
 
 
 def compute_top_table(selected_regions: list[str], include_preterite: bool,
@@ -86,9 +90,9 @@ def render_word_cloud(table: pd.DataFrame, on_click: Callable[[], None]) -> None
     option = {
         "tooltip": {
             "show": True,
-            # json.dumps quotes the translated labels safely for the JavaScript.
             "formatter": JsCode(
                 "function(p){return p.name + '<br/>TF-IDF: ' + p.value.toFixed(5) + "
+                # json.dumps quotes the translated labels safely for the JavaScript.
                 f"'<br/>' + {json.dumps(t('cloud.tooltip_peak'))} + ': ' + (p.data.peak || '–') + "
                 f"'<br/>' + {json.dumps(t('cloud.tooltip_count'))} + ': ' + p.data.count;}}"
             ),
