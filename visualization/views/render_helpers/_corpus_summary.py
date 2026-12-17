@@ -11,14 +11,10 @@ sys.path.insert(0, str(_VIS_DIR.parent / "scripts" / "domain"))
 sys.path.insert(0, str(_VIS_DIR))
 from _data import REGION_COLORS, REGIONS  # noqa: E402
 from corpus_search import region_breakdown, term_counts  # noqa: E402
+from i18n import number, t  # noqa: E402
 
-_TERM_LABELS = {"reference": "In reference", "dit_hypothesis": "In DIT", "dat_hypothesis": "In DAT"}
-_TERM_HELP = {
-    "reference": "How often the search text occurs in the reference sentences, inside words too.",
-    "dit_hypothesis": "How often Whisper (DIT) wrote the search text, inside words too. Compare it with the "
-                      "reference to see how often DIT keeps or replaces it.",
-    "dat_hypothesis": "How often the FHNW model (DAT) wrote the search text, inside words too.",
-}
+# The search-text count tiles; label and help are `explorer.term_<text>` and `explorer.term_<text>_help`.
+_TERM_TEXTS = {"reference": "reference", "dit_hypothesis": "dit", "dat_hypothesis": "dat"}
 
 
 def _percent(value: float) -> str:
@@ -34,23 +30,21 @@ def render_hit_summary(matches: pd.DataFrame, sentences: pd.DataFrame, search: s
     the counts compare the reference, DIT and DAT whichever text the search is limited to.
     """
     col_sentences, col_share, col_speakers = st.columns(3)
-    col_sentences.metric("Sentences", f"{len(matches):,}",
-                         help="Sentences that match the search and filters, of every sentence in the sidebar "
-                              "selection.")
-    col_share.metric("Share", _percent(len(matches) / len(sentences) * 100 if len(sentences) else 0.0),
-                     help=f"The matching sentences' share of the {len(sentences):,} sentences in the sidebar "
-                          "selection.")
-    col_speakers.metric("Speakers", f"{matches['client_id'].nunique():,}",
-                        help="Different speakers of the matching sentences.")
+    col_sentences.metric(t("overview.sentences"), number(len(matches)), help=t("explorer.sentences_help"))
+    col_share.metric(t("explorer.share"), _percent(len(matches) / len(sentences) * 100 if len(sentences) else 0.0),
+                     help=t("explorer.share_help", n=number(len(sentences))))
+    col_speakers.metric(t("explorer.speakers"), number(matches["client_id"].nunique()),
+                        help=t("explorer.speakers_help"))
 
     if search.strip():
         counts = term_counts(term_rows, search)
         for col, (column, value) in zip(st.columns(3), counts.items()):
-            col.metric(_TERM_LABELS[column], f"{value:,}", help=_TERM_HELP[column])
+            text = _TERM_TEXTS[column]
+            col.metric(t(f"explorer.term_{text}"), number(value), help=t(f"explorer.term_{text}_help"))
 
     if matches["dataset"].nunique() > 1 or sentences["dataset"].nunique() > 1:
         per_corpus = matches["dataset"].value_counts()
-        st.caption(" · ".join(f"{name}: {per_corpus.get(name, 0):,} sentences"
+        st.caption(" · ".join(f"{name}: {t('counts.sentences', n=number(per_corpus.get(name, 0)))}"
                               for name in sorted(sentences["dataset"].unique())))
 
     _render_region_chart(matches, sentences)
@@ -71,8 +65,8 @@ def _render_region_chart(matches: pd.DataFrame, sentences: pd.DataFrame) -> None
         # Every region named: Vega-Lite would otherwise drop labels it considers too close together.
         y=alt.Y("dialect_region:N", sort=regions, title=None, axis=alt.Axis(labelOverlap=False, labelLimit=0)),
         tooltip=[
-            alt.Tooltip("dialect_region:N", title="Region"),
-            alt.Tooltip("matches:Q", title="Matching sentences", format=",d"),
+            alt.Tooltip("dialect_region:N", title=t("regions.tooltip_region")),
+            alt.Tooltip("matches:Q", title=t("explorer.matching_sentences"), format=",d"),
         ],
     )
     bars = base.mark_bar(cornerRadiusEnd=4, size=16).encode(

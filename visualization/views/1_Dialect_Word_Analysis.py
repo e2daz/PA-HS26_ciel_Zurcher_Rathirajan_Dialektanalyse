@@ -19,6 +19,7 @@ from _data import (  # noqa: E402
 import _filters  # noqa: E402
 from _filters import render_region_filter, shared_filters  # noqa: E402
 from _layout import control_row, sidebar_counts, tab_header  # noqa: E402
+from i18n import all_translations, localized, number, t  # noqa: E402
 
 # Words offered as one-click examples in both searches, grouped by the kind of variation they show (DIAL-25).
 # Checked against the REF -> DIT and DAT -> DIT alignments of both corpora: DAT writes Standard German, so every
@@ -26,7 +27,7 @@ from _layout import control_row, sidebar_counts, tab_header  # noqa: E402
 EXAMPLE_WORDS = {
     # Lexical: the dialect uses a different word with the same meaning, which Whisper transcribes
     # literally (krankenhaus -> spital, sprechen -> reden, deshalb -> darum, zuvor -> vorher).
-    "Lexical": [
+    "lexical": [
         "fahrrad", "krankenhaus", "arbeiten", "hause", "sprechen",
         "junge", "deshalb", "nun", "selbst", "zuvor",
     ],
@@ -34,50 +35,33 @@ EXAMPLE_WORDS = {
     # sound-alike word rather than a dialect spelling. Strongly regional: lösung -> lesung
     # (Wallis 58 %, elsewhere <= 4 %), abend -> oben (Basel 28 %), haben -> habt (Wallis, Bern).
     # Broader: denn -> dann, wann -> wenn, darin -> drin.
-    "Phonetic": [
+    "phonetic": [
         "lösung", "abend", "haben", "denn", "wann", "darin",
     ],
 }
 
-# One entry per tab: a render function taking a WordContext and, per search side, one sentence on what the
-# tab shows.
+# One entry per tab: its translation key and render function. The tab's title and its description per search
+# side are `tabs.<key>` and `tabs.<key>_<side>` in the locale files.
 ANALYSIS_VIEWS = {
-    "Overview": (detail.render_overview, {
-        "reference": "Which words Whisper (DIT) and the FHNW model (DAT) wrote for this word, and how often.",
-        "dat": "Which words Whisper (DIT) wrote where the FHNW model (DAT) wrote this word, and for which reference "
-               "words.",
-    }),
-    "Levenshtein": (detail.render_levenshtein_graph, {
-        "reference": "The DIT variants of this word, arranged by how many letters they differ from it.",
-        "dat": "What DIT wrote where DAT has this word, arranged by how many letters it differs from it.",
-    }),
-    "Regions": (detail.render_regional_distribution, {
-        "reference": "In which dialect regions DIT writes which variant of this word.",
-        "dat": "In which dialect regions DIT writes which variant where DAT has this word.",
-    }),
-    "Occurrences": (detail.render_occurrences, {
-        "reference": "Every occurrence of this word, with both transcripts, the audio and the word alignment.",
-        "dat": "Every place DAT wrote this word, with both transcripts, the audio and the word alignment.",
-    }),
+    "overview": detail.render_overview,
+    "levenshtein": detail.render_levenshtein_graph,
+    "regions": detail.render_regional_distribution,
+    "occurrences": detail.render_occurrences,
 }
 
 WORD_KEY = "selected_word"
 SEARCH_SIDE_KEY = "search_by"
 # The analysis tabs are bound to this URL parameter (bind="query-params").
 TAB_KEY = "analysis_tab"
+# How the search side is written in the URL; the same in every language, so shared links keep working. The labels
+# in the app are `search.side_<side>`, the search box is `search.box_<side>`, and the start page's texts
+# `search.word_<side>` and `search.goal_<side>`.
 SEARCH_SIDES: dict[SearchSide, str] = {"reference": "Reference", "dat": "DAT"}
-# The search box's label and help per side.
-SEARCH_BOX = {
-    "reference": ("Reference word", "Type a Standard German word to see its dialect-specific variants."),
-    "dat": ("DAT word", "Type a word the FHNW model (DAT) wrote to see which words Whisper (DIT) wrote there."),
-}
 
-# For the caption of the start page: what a searched word is called, and what choosing one shows.
-WORD_NAMES = {"reference": "reference word", "dat": "DAT word"}
-START_PAGE_GOAL = {
-    "reference": "what Whisper (DIT) and the FHNW model (DAT) wrote for it",
-    "dat": "what Whisper (DIT) wrote where the FHNW model (DAT) wrote it",
-}
+
+def _side_label(side: SearchSide) -> str:
+    return t(f"search.side_{side}")
+
 
 # The (search side, word) last written to the URL, to tell a URL changed by Back/Forward from one the page wrote.
 _URL_STATE_KEY = "_search_in_url"
@@ -122,10 +106,10 @@ def _open_word(word: object, side: SearchSide, dataset: str, regions: tuple[str,
     Runs as a widget callback, so the search side and the search box can still be set before they render.
     """
     if not isinstance(word, str) or word.startswith("("):  # a deletion/insertion row has no word to open
-        st.session_state["open_note"] = "This row has no word to open."
+        st.session_state["open_note"] = t("notes.no_word_to_open")
         return
     if word not in lexicon_search_index(dataset, regions, include_preterite, side)[0].index:
-        st.session_state["open_note"] = f"**{word}** has no data as a {SEARCH_SIDES[side]} word with the current filters."
+        st.session_state["open_note"] = t("notes.no_data_as_side", word=word, side=_side_label(side))
         return
     st.session_state[SEARCH_SIDE_KEY] = side
     st.session_state[WORD_KEY] = word
@@ -149,18 +133,17 @@ def render_example_words(word_counts: pd.Series, side: SearchSide) -> None:
     """Example-type choice and the example chips it offers, plus the user's own additions (kept per search side,
     since a word of one side may not exist on the other)."""
     custom_words_key = f"custom_example_words_{side}"
-    st.subheader("Example words")
+    st.subheader(t("examples.title"))
     # Let the user pick which kind of variation the example words should illustrate (DIAL-25).
     col_type, *_ = control_row()
     example_type = col_type.radio(
-        "Example type",
+        t("examples.type"),
         options=list(EXAMPLE_WORDS),
+        format_func=lambda kind: t(f"examples.type_{kind}"),
         horizontal=True,
-        key="example_word_type",
+        key=localized("example_word_type"),
         persist_state="session",
-        help="Lexical = a different word with the same meaning (krankenhaus -> spital). "
-             "Phonetic = the dialect pronunciation is transcribed as a similar-sounding word "
-             "(lösung -> lesung in Wallis, abend -> oben in Basel).",
+        help=t("examples.type_help"),
     )
 
     # Only offer words the current dataset/region/preterite filter can show; the search box rejects others.
@@ -171,34 +154,34 @@ def render_example_words(word_counts: pd.Series, side: SearchSide) -> None:
     col_examples, col_add = st.columns([5, 1], vertical_alignment="bottom")
     with col_examples:
         st.pills(
-            "Pick an example word",
+            t("examples.pick"),
             options=example_words,
             key="example_word_pill",
             on_change=_select_example_word,
             wrap=True,
-            help="Predefined words for the selected example type. Add your own with the button on the right.",
+            help=t("examples.pick_help"),
         )
     with col_add:
-        with st.popover("+ Add word", help="Add your own words to the example list."):
+        with st.popover(t("examples.add"), help=t("examples.add_help")):
             st.multiselect(
-                "Your example words",
+                t("examples.yours"),
                 options=word_counts.index.tolist(),
                 key=custom_words_key,
                 persist_state="session",
-                placeholder=f"Add a {WORD_NAMES[side]}...",
-                help="Kept for this browser session only.",
+                placeholder=t("examples.yours_placeholder", word=t(f"search.word_{side}")),
+                help=t("examples.yours_help"),
             )
 
 
 def render_word_cloud(regions: list[str], include_preterite: bool, dataset: str, side: SearchSide) -> None:
     """Word cloud of regionally distinctive pairs, as a way to discover interesting words. The search side sets the
     pairs, Reference → DIT or DAT → DIT, so a click always opens a word of the side being searched."""
-    st.subheader("Regionally typical word pairs")
+    st.subheader(t("cloud.title"))
     mode = overview.CLOUD_MODES[side]
     table = overview.compute_top_table(regions, include_preterite, mode, dataset)
 
     if table.empty:
-        st.warning("No regionally distinctive pairs in the selected regions.")
+        st.warning(t("cloud.empty"))
         return
 
     overview.render_word_cloud(table, on_click=lambda: _open_clicked_pair(side, dataset, tuple(regions),
@@ -212,7 +195,7 @@ def render_analysis(word: str, side: SearchSide, regions: list[str], include_pre
     open_note = st.session_state.pop("open_note", None)
     if open_note:
         st.toast(open_note)
-    with st.spinner("Loading word data..."):
+    with st.spinner(t("search.loading_word")):
         sentence_rows = word_sentence_alignments(word, tuple(regions), dataset, include_preterite, side)
     word_rows = word_alignments(sentence_rows, word, side)
     ctx = detail.WordContext(
@@ -220,13 +203,25 @@ def render_analysis(word: str, side: SearchSide, regions: list[str], include_pre
         open_word=lambda w, s: _open_word(w, s, dataset, tuple(regions), include_preterite),
     )
 
-    title = f"DAT word: {word}" if side == "dat" else word
-    tabs = st.tabs(list(ANALYSIS_VIEWS), key=TAB_KEY, on_change="rerun", bind="query-params")
-    for tab, (render_view, descriptions) in zip(tabs, ANALYSIS_VIEWS.values()):
+    title = t("search.dat_title", word=word) if side == "dat" else word
+    labels = {key: t(f"tabs.{key}") for key in ANALYSIS_VIEWS}
+    _keep_open_tab(labels)
+    tabs = st.tabs(list(labels.values()), key=TAB_KEY, on_change="rerun", bind="query-params")
+    for tab, (key, render_view) in zip(tabs, ANALYSIS_VIEWS.items()):
         if tab.open:
             with tab:
-                tab_header(title, descriptions[side])
+                tab_header(title, t(f"tabs.{key}_{side}"))
                 render_view(ctx)
+
+
+def _keep_open_tab(labels: dict[str, str]) -> None:
+    """Keep the open tab when the language changes. The tab titles are also the tab widget's value (and the
+    `analysis_tab` URL parameter), so a title stored in the other language is mapped to the same tab here."""
+    current = st.session_state.get(TAB_KEY) or st.query_params.get(TAB_KEY)
+    for key, label in labels.items():
+        if current != label and current in all_translations(f"tabs.{key}"):
+            st.session_state[TAB_KEY] = label
+            return
 
 
 # --- Page 1 ---
@@ -246,24 +241,21 @@ if st.query_params.get(SEARCH_SIDE_KEY, "").casefold() == "dit":
     legacy_word = st.query_params.get(WORD_KEY, "")
     _write_search_to_url("reference", "")
     st.session_state["filtered_out_word"] = (
-        "Searching by DIT word was replaced by searching by DAT word"
-        + (f", so **{legacy_word}** from this link was not opened." if legacy_word else ".")
-        + " Pick a reference or DAT word in the sidebar."
+        t("notes.legacy_dit_link_word", word=legacy_word) if legacy_word else t("notes.legacy_dit_link")
     )
 url_state = _search_from_url()
 if st.session_state.get(_URL_STATE_KEY) != url_state:
     st.session_state[SEARCH_SIDE_KEY], st.session_state[WORD_KEY] = url_state
 search_side: SearchSide = word_slot.radio(
-    "Search by",
+    t("search.by"),
     options=list(SEARCH_SIDES),
-    format_func=SEARCH_SIDES.get,
+    format_func=_side_label,
     horizontal=True,
-    key=SEARCH_SIDE_KEY,
-    help="Reference = a word of the reference sentence, to see what Whisper (DIT) and DAT wrote for it. "
-         "DAT = a word the FHNW model wrote, to see what Whisper wrote where DAT has it.",
+    key=localized(SEARCH_SIDE_KEY),
+    help=t("search.by_help"),
 )
 
-with st.spinner("Loading alignment data..."):
+with st.spinner(t("search.loading_index")):
     # Cached per (dataset, regions, preterite, side): word frequencies + sidebar counts.
     word_counts, n_alignments, n_sentences = lexicon_search_index(
         dataset, tuple(selected_regions), include_preterite, search_side
@@ -277,26 +269,24 @@ st.session_state["_prev_search_side"] = search_side
 if previous_word and previous_word not in word_counts.index:
     st.session_state[WORD_KEY] = ""
     st.session_state["filtered_out_word"] = (
-        f"**{previous_word}** is not a {SEARCH_SIDES[search_side]} word with the current filters." if side_changed
-        else f"**{previous_word}** has no data with the current filters."
+        t("notes.not_a_side_word", word=previous_word, side=_side_label(search_side)) if side_changed
+        else t("notes.filtered_out", word=previous_word)
     )
 
 analysis_open = st.session_state.get(WORD_KEY, "") in word_counts.index
 
-search_label, search_help = SEARCH_BOX[search_side]
 selected_word = word_slot.selectbox(
-    search_label,
+    t(f"search.box_{search_side}"),
     options=[""] + word_counts.index.tolist(),
     key=WORD_KEY,
-    placeholder="Type a word…",
-    help=search_help,
+    placeholder=t("search.placeholder"),
+    help=t(f"search.box_{search_side}_help"),
 )
 if (search_side, selected_word) != url_state:
     _write_search_to_url(search_side, selected_word)
 st.session_state[_URL_STATE_KEY] = (search_side, selected_word)
 if analysis_open:
-    word_slot.button("← Back to word selection", on_click=_clear_word, width="stretch",
-                      help="Close this word's analysis and return to the example words and the word cloud.")
+    word_slot.button(t("search.back"), on_click=_clear_word, width="stretch", help=t("search.back_help"))
 word_slot.divider()
 
 if st.session_state.get("_prev_selected_word") != selected_word:
@@ -307,16 +297,13 @@ if st.session_state.get("_prev_selected_word") != selected_word:
 if analysis_open:
     render_analysis(selected_word, search_side, selected_regions, include_preterite, dataset)
 else:
-    st.title("Dialect Word Analysis")
+    st.title(t("nav.word_analysis"))
     # The same start page for both searches; only the words and pairs on it follow the search side.
-    st.caption(f"Pick a {WORD_NAMES[search_side]} in the sidebar, click an example word or click a pair in the "
-               f"word cloud to see {START_PAGE_GOAL[search_side]}.")
+    st.caption(t("search.start", word=t(f"search.word_{search_side}"), goal=t(f"search.goal_{search_side}")))
     render_example_words(word_counts, search_side)
 
-    if search_side == "dat":
-        sidebar_counts(dat_words=len(word_counts), alignments=n_alignments, sentences=n_sentences)
-    else:
-        sidebar_counts(reference_words=len(word_counts), alignments=n_alignments, sentences=n_sentences)
+    sidebar_counts(t(f"counts.{search_side}_words", n=number(len(word_counts))),
+                   t("counts.alignments", n=number(n_alignments)), t("counts.sentences", n=number(n_sentences)))
 
     filtered_out = st.session_state.pop("filtered_out_word", None)
     if filtered_out:
