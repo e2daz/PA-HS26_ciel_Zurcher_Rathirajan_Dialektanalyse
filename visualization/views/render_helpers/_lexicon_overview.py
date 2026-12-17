@@ -6,12 +6,15 @@ import pandas as pd
 import streamlit as st
 from streamlit_echarts import JsCode, st_echarts
 
-from _data import REGION_COLORS, CloudMode, pair_region_counts, tfidf_matrix_pairs
+from _data import REGION_COLORS, CloudMode, SearchSide, pair_region_counts, tfidf_matrix_pairs
 from _help import chart_help
 
 _TABLE_COLUMNS = ["pair", "TF-IDF", "peak region", "count"]
 _TOP_N = 200
 WORD_CLOUD_KEY = "word_cloud"
+
+# The pairs the word cloud shows for each search side.
+CLOUD_MODES: dict[SearchSide, CloudMode] = {"reference": "ref_dit", "dat": "dat_dit"}
 
 _MODE_PAIR_LABEL: dict[CloudMode, str] = {
     "ref_dit": "(ref, DIT-hyp)",
@@ -19,16 +22,16 @@ _MODE_PAIR_LABEL: dict[CloudMode, str] = {
 }
 
 
-def render_caption(mode: CloudMode = "ref_dit", can_switch: bool = True) -> None:
-    """Help text under the word cloud; `can_switch` is whether the 'Compare' choice is shown above it."""
+def render_caption(mode: CloudMode = "ref_dit") -> None:
+    """Help text under the word cloud."""
     pair = "reference word → what Whisper (DIT) wrote" if mode == "ref_dit" else \
         "what the FHNW model (DAT) wrote → what Whisper (DIT) wrote"
     opens = "the reference word" if mode == "ref_dit" else "the DAT word"
     chart_help(
         f"Word pairs ({pair}) that are typical for one region. Bigger = more typical (TF-IDF), "
         "colour = the region where the pair is most typical.",
-        f"Hover a pair for its numbers and click it to analyse {opens}."
-        + (" Use 'Compare' to switch which transcripts are paired." if can_switch else ""),
+        f"Hover a pair for its numbers and click it to analyse {opens}. "
+        "Switch 'Search by' in the sidebar to see the pairs of the other search.",
     )
 
 
